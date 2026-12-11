@@ -54,6 +54,7 @@ services:
   asset-service: { logging: *log }
   software-service: { logging: *log }
   mcp-server: { logging: *log }
+  integrations-service: { logging: *log }
 
 volumes:
   caddy_data:

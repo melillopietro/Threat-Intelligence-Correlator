@@ -1,40 +1,8 @@
 """Impostazioni modificabili da UI (SMTP, notifiche), salvate in DB. La password SMTP è cifrata (Fernet) con una chiave
 derivata da SETTINGS_SECRET (env). I valori in env restano come default quando nulla è stato salvato."""
-import base64
-import hashlib
-
-from cryptography.fernet import Fernet, InvalidToken
-
 from tic.settings import env, env_bool
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS app_settings (
-  key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz DEFAULT now(), updated_by text);
-"""
-
-
-def _fernet() -> Fernet:
-    return Fernet(base64.urlsafe_b64encode(hashlib.sha256(env("SETTINGS_SECRET", required=True).encode()).digest()))
-
-
-def encrypt(s: str) -> str:
-    return _fernet().encrypt(s.encode()).decode()
-
-
-def decrypt(s: str) -> str:
-    try:
-        return _fernet().decrypt(s.encode()).decode()
-    except InvalidToken:
-        return ""        # chiave SETTINGS_SECRET cambiata: la password va reinserita
-
-
-async def load(pool, key: str) -> dict | None:
-    return await pool.fetchval("SELECT value FROM app_settings WHERE key=$1", key)
-
-
-async def save(pool, key: str, value: dict, user: str):
-    await pool.execute("INSERT INTO app_settings(key,value,updated_by) VALUES($1,$2,$3) ON CONFLICT (key) DO UPDATE "
-                       "SET value=EXCLUDED.value, updated_at=now(), updated_by=EXCLUDED.updated_by", key, value, user)
+from tic.secrets import SCHEMA, decrypt, encrypt, load, save   # noqa: F401  (condivisi con gli altri servizi)
 
 
 def _security_from_env() -> str:

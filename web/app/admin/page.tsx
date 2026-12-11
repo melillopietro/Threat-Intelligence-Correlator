@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth';
 import { useTenant } from '@/lib/tenant';
 import ApiKeys from '@/components/ApiKeys';
 import Collectors from '@/components/Collectors';
+import ExternalApis from '@/components/ExternalApis';
 import SlaSettings from '@/components/SlaSettings';
 import { NotifPill, SevTag, SimpleTable, fmt } from '@/components/ui';
 
@@ -104,6 +105,7 @@ export default function Admin() {
       <SlaSettings />
       {can('analyst') && <ApiKeys />}
       {can('analyst') && <Collectors />}
+      <ExternalApis />
 
       <div className="grid2 three" style={{ gridTemplateColumns: '1fr 1fr' }}>
         <div className="panel">

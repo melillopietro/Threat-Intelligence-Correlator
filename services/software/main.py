@@ -37,6 +37,9 @@ DO $$ BEGIN
 END $$;
 DROP INDEX IF EXISTS software_asset;
 CREATE INDEX IF NOT EXISTS software_asset_t ON software (tenant_id, asset_id);
+ALTER TABLE software ADD COLUMN IF NOT EXISTS external_source text;
+ALTER TABLE software ADD COLUMN IF NOT EXISTS external_id text;
+CREATE INDEX IF NOT EXISTS software_external ON software (tenant_id, external_source, asset_id) WHERE external_source IS NOT NULL;
 CREATE INDEX IF NOT EXISTS software_vp ON software (lower(vendor), lower(product));
 SELECT tic_rls('software');
 """
@@ -207,3 +210,48 @@ async def delete_software(software_id: str, user=Depends(require("admin"))):
 @app.get("/internal/software", dependencies=[Depends(internal_only)])
 async def internal_software():
     return [dict(r) for r in await S["pool"].fetch("SELECT * FROM software WHERE is_active")]
+
+
+class ExtSoftware(BaseModel):
+    software_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.\-]+$")
+    external_id: str = Field(min_length=1, max_length=64)
+    vendor: str = Field(min_length=1)
+    product: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+
+
+class ExtSync(BaseModel):
+    source: Literal["glpi"]
+    asset_id: str = Field(min_length=1, max_length=64)
+    items: list[ExtSoftware] = Field(max_length=5000)
+
+
+EXT_UPSERT = """
+INSERT INTO software (tenant_id, software_id, asset_id, vendor, product, version, cpe_23, cpe_source, component_type, is_active, external_source, external_id)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'application',true,$9,$10)
+ON CONFLICT (tenant_id, software_id) DO UPDATE SET vendor=EXCLUDED.vendor, product=EXCLUDED.product, version=EXCLUDED.version, cpe_23=EXCLUDED.cpe_23,
+  cpe_source=EXCLUDED.cpe_source, is_active=true, updated_at=now()
+WHERE software.external_source = EXCLUDED.external_source
+RETURNING (xmax = 0) AS inserted"""
+
+
+@app.post("/internal/sync", dependencies=[Depends(internal_only)])
+async def internal_sync(body: ExtSync):
+    """Software di UN asset da un sistema esterno: upsert idempotente + disattivazione (is_active=false) di quelli importati dalla stessa origine
+    e non piu' presenti. I software inseriti a mano o da CSV non vengono mai toccati."""
+    tenant = tenancy.current().single()
+    ins = upd = skipped = 0
+    keep = [x.software_id for x in body.items]
+    async with S["pool"].acquire() as c, c.transaction():
+        for x in body.items:
+            cpe, src = resolve_cpe(SoftwareIn(software_id=x.software_id, asset_id=body.asset_id, vendor=x.vendor, product=x.product, version=x.version))
+            r = await c.fetchrow(EXT_UPSERT, tenant, x.software_id, body.asset_id, x.vendor, x.product, x.version, cpe, src, body.source, x.external_id)
+            if r is None:
+                skipped += 1
+            elif r["inserted"]:
+                ins += 1
+            else:
+                upd += 1
+        deact = await c.execute("UPDATE software SET is_active=false, updated_at=now() WHERE tenant_id=$1 AND asset_id=$2 AND external_source=$3 AND is_active AND software_id <> ALL($4::text[])",
+                                tenant, body.asset_id, body.source, keep)
+    return {"inserted": ins, "updated": upd, "skipped": skipped, "deactivated": int(deact.split()[-1])}

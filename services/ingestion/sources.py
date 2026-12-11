@@ -17,8 +17,28 @@ POC_URL = "https://raw.githubusercontent.com/nomi-sec/PoC-in-GitHub/master/{year
 UA = {"User-Agent": "threat-intel-correlator/1.0"}
 
 
+# Chiave NVD effettiva: salvata da UI (DB cifrato) con priorita' sul .env. Si aggiorna al volo da set_nvd_key (nessun riavvio).
+_nvd = {"key": env("NVD_API_KEY") or "", "source": "env" if env("NVD_API_KEY") else "none"}
+
+
+def set_nvd_key(key: str, source: str):
+    _nvd.update(key=key or "", source=source if key else "none")
+
+
+def nvd_key() -> str:
+    return _nvd["key"]
+
+
+def nvd_source() -> str:
+    return _nvd["source"]
+
+
 def nvd_delay() -> float:
-    return 0.7 if env("NVD_API_KEY") else 6.5
+    return 0.7 if _nvd["key"] else 6.5
+
+
+def nvd_rate_mode() -> str:
+    return "50 richieste / 30 s (0,7 s tra le chiamate)" if _nvd["key"] else "5 richieste / 30 s (6,5 s tra le chiamate)"
 
 
 _nvd_lock = asyncio.Lock()
@@ -48,7 +68,7 @@ async def _get(client: httpx.AsyncClient, url, *, params=None, headers=None, tri
 
 
 async def fetch_nvd(client, **params) -> list[dict]:
-    headers = {"apiKey": env("NVD_API_KEY")} if env("NVD_API_KEY") else {}
+    headers = {"apiKey": nvd_key()} if nvd_key() else {}
     out, start = [], 0
     while True:
         await _throttle()

@@ -119,6 +119,7 @@ services:
       CVE_DB_USER: ${CVE_DB_USER}
       CVE_DB_PASSWORD: ${CVE_DB_PASSWORD}
       NVD_API_KEY: ${NVD_API_KEY:-}
+      SETTINGS_SECRET: ${SETTINGS_SECRET:?}
       NVD_INITIAL_LOOKBACK_DAYS: ${NVD_INITIAL_LOOKBACK_DAYS:-7}
       NVD_BACKFILL_KEV: ${NVD_BACKFILL_KEV:-true}
       SOFTWARE_SERVICE_URL: http://software-service:8000
@@ -229,6 +230,23 @@ services:
       cve-db: { condition: service_healthy }
       redis: { condition: service_started }
 
+  integrations-service:
+    <<: *svc
+    build: { context: ./services, args: { SERVICE: integrations } }
+    environment:
+      <<: [*auth-env, *redis-env]
+      CVE_DB_HOST: cve-db
+      CVE_DB_NAME: ${CVE_DB_NAME}
+      CVE_DB_USER: ${CVE_DB_USER}
+      CVE_DB_PASSWORD: ${CVE_DB_PASSWORD}
+      SETTINGS_SECRET: ${SETTINGS_SECRET:?}
+      ASSET_SERVICE_URL: http://asset-service:8000
+      SOFTWARE_SERVICE_URL: http://software-service:8000
+      WEB_PUBLIC_URL: ${WEB_PUBLIC_URL}
+    depends_on:
+      cve-db: { condition: service_healthy }
+      redis: { condition: service_started }
+
   api-gateway:
     <<: *svc
     build: { context: ./services, args: { SERVICE: gateway } }
@@ -241,6 +259,7 @@ services:
       MATCHING_URL: http://matching-engine:8000
       NOTIFICATION_URL: http://notification-service:8000
       MCP_URL: http://mcp-server:8000
+      INTEGRATIONS_URL: http://integrations-service:8000
     ports: ["8000:8000"]
 
   web-ui:

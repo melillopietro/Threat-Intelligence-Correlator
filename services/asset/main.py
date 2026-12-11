@@ -34,6 +34,9 @@ DO $$ BEGIN
     ALTER TABLE assets ADD PRIMARY KEY (tenant_id, asset_id);
   END IF;
 END $$;
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS external_source text;
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS external_id text;
+CREATE UNIQUE INDEX IF NOT EXISTS assets_external ON assets (tenant_id, external_source, external_id) WHERE external_source IS NOT NULL;
 CREATE INDEX IF NOT EXISTS assets_host ON assets (lower(hostname));
 SELECT tic_rls('assets');
 """
@@ -183,3 +186,50 @@ async def delete_asset(asset_id: str, user=Depends(require("admin"))):
 @app.get("/internal/assets", dependencies=[Depends(internal_only)])
 async def internal_assets():
     return [dict(r) for r in await S["pool"].fetch("SELECT * FROM assets")]
+
+
+class ExtAsset(BaseModel):
+    asset_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.\-]+$")
+    external_id: str = Field(min_length=1, max_length=64)
+    hostname: str = Field(min_length=1, max_length=255)
+    asset_type: str = Field(min_length=1, max_length=64)
+    ip_address: str | None = None
+    owner_team: str | None = None
+    asset_owner: str | None = None
+    notes: str | None = None
+
+
+class ExtSync(BaseModel):
+    source: Literal["glpi"]
+    items: list[ExtAsset] = Field(max_length=5000)
+
+
+# Upsert idempotente per origine esterna. Gli asset manuali/CSV con lo stesso asset_id NON vengono toccati (WHERE external_source = origine).
+# Dell'asset importato si aggiornano solo i campi che GLPI conosce: ambiente, zona, criticita' ed esposizione restano quelli decisi in piattaforma.
+EXT_UPSERT = """
+INSERT INTO assets (tenant_id, asset_id, hostname, ip_address, asset_type, environment, network_zone, internet_exposed, business_criticality,
+                    owner_team, asset_owner, notes, external_source, external_id)
+VALUES ($1,$2,$3,$4,$5,'production','INTERNAL',false,'medium',$6,$7,$8,$9,$10)
+ON CONFLICT (tenant_id, asset_id) DO UPDATE SET hostname=EXCLUDED.hostname, asset_type=EXCLUDED.asset_type,
+  ip_address=coalesce(EXCLUDED.ip_address, assets.ip_address), owner_team=coalesce(EXCLUDED.owner_team, assets.owner_team),
+  asset_owner=coalesce(EXCLUDED.asset_owner, assets.asset_owner), updated_at=now()
+WHERE assets.external_source = EXCLUDED.external_source
+RETURNING (xmax = 0) AS inserted"""
+
+
+@app.post("/internal/sync", dependencies=[Depends(internal_only)])
+async def internal_sync(body: ExtSync):
+    """Sincronizzazione da un sistema esterno (GLPI). Non pubblica inventory.changed: lo fa il chiamante una volta sola a fine run."""
+    tenant = tenancy.current().single()
+    ins = upd = skipped = 0
+    async with S["pool"].acquire() as c, c.transaction():
+        for a in body.items:
+            r = await c.fetchrow(EXT_UPSERT, tenant, a.asset_id, a.hostname, a.ip_address, a.asset_type, a.owner_team, a.asset_owner, a.notes or f"Importato da {body.source}",
+                                 body.source, a.external_id)
+            if r is None:
+                skipped += 1
+            elif r["inserted"]:
+                ins += 1
+            else:
+                upd += 1
+    return {"inserted": ins, "updated": upd, "skipped": skipped}

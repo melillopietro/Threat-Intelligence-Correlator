@@ -15,14 +15,14 @@ from pydantic import BaseModel
 
 from tic import bus
 from tic.auth import require
-from tic import guidance, llm, mindmap, stix
+from tic import guidance, llm, mindmap, secrets, stix
 from tic.aliases import alias_cpe
 from tic.db import make_pool
 from tic.http import internal_get
 from tic.settings import env, env_bool
 from tic.tenancy import ALL, scope_ctx
 
-from . import licenses, aienrich, collectors, osint, sources, store
+from . import licenses, aienrich, collectors, osint, sources, store, verify
 from . import telemetry as tel
 from .labels import compute_labels
 
@@ -282,11 +282,12 @@ async def advisory_loop():
 
 @asynccontextmanager
 async def lifespan(app):
-    S["pool"] = await make_pool("CVE_DB", store.SCHEMA + store.SCHEMA_V2 + store.SCHEMA_V3)
+    S["pool"] = await make_pool("CVE_DB", store.SCHEMA + store.SCHEMA_V2 + store.SCHEMA_V3 + secrets.SCHEMA)
     S["redis"] = bus.client()
     http = httpx.AsyncClient(timeout=60)
     S["ctx"] = ctx = types.SimpleNamespace(pool=S["pool"], redis=S["redis"], http=http)
     await tel.init(S["pool"])
+    await load_nvd_key()                      # chiave NVD: DB cifrato (UI) > .env
     scope_ctx.set(ALL)
     new = [tel.loop("euvd", lambda run: collectors.euvd(ctx, run), first_delay=20),
            tel.loop("osv_enrich", lambda run: collectors.osv_enrich(ctx, run), first_delay=45),
@@ -622,3 +623,61 @@ async def get_stix(cve_id: str, _=Depends(require("viewer"))):
         raise HTTPException(500, "Bundle STIX non valido: " + "; ".join(errs[:2]))
     return Response(json.dumps(bundle, ensure_ascii=False, default=str), media_type="application/stix+json;version=2.1",
                     headers={"Content-Disposition": f'attachment; filename="{cid}.stix.json"'})
+
+
+# ------------------------------------------------------------------ chiave NVD da UI (cifrata in DB, priorita' sul .env)
+class NvdIn(BaseModel):
+    api_key: str | None = None        # None = mantieni; "" = rimuovi (si torna al valore del .env, se presente)
+
+
+class NvdVerifyIn(BaseModel):
+    api_key: str | None = None        # anteprima: prova questa chiave senza salvarla
+
+
+async def load_nvd_key():
+    d = await secrets.load(S["pool"], "nvd_api") or {}
+    key = secrets.decrypt(d["key_enc"]) if d.get("key_enc") else ""
+    if key:
+        sources.set_nvd_key(key, "db")
+    else:
+        env_key = env("NVD_API_KEY") or ""
+        sources.set_nvd_key(env_key, "env")
+
+
+async def nvd_state() -> dict:
+    d = await secrets.load(S["pool"], "nvd_api") or {}
+    k = sources.nvd_key()
+    return {"configured": bool(k), "source": sources.nvd_source(), "key_hint": secrets.hint(k), "rate_limit_mode": sources.nvd_rate_mode(),
+            "last_verified_at": d.get("last_verified_at"), "last_verify_ok": d.get("last_verify_ok"), "last_verify_message": d.get("last_verify_message")}
+
+
+@app.get("/settings/nvd")
+async def get_nvd(_=Depends(require("admin"))):
+    return await nvd_state()
+
+
+@app.put("/settings/nvd")
+async def put_nvd(body: NvdIn, user=Depends(require("admin"))):
+    if not user.mssp:
+        raise HTTPException(403, "La chiave NVD e' globale: solo gli amministratori MSSP possono modificarla")
+    if body.api_key is not None and body.api_key and not re.fullmatch(r"[A-Za-z0-9\-]{16,64}", body.api_key.strip()):
+        raise HTTPException(422, "Formato chiave NVD non valido (attesi 16-64 caratteri alfanumerici e trattini)")
+    cur = await secrets.load(S["pool"], "nvd_api") or {}
+    enc = secrets.merge_secret(cur.get("key_enc", ""), body.api_key.strip() if body.api_key else body.api_key)
+    await secrets.save(S["pool"], "nvd_api", {**cur, "key_enc": enc, "last_verified_at": None, "last_verify_ok": None, "last_verify_message": None}, user.username)
+    await load_nvd_key()                         # effetto immediato sul rate limiter: nessun riavvio
+    log.info("chiave NVD aggiornata da %s (sorgente: %s)", user.username, sources.nvd_source())
+    return await nvd_state()
+
+
+@app.post("/settings/nvd/verify")
+async def verify_nvd_api(body: NvdVerifyIn | None = None, user=Depends(require("admin"))):
+    preview = (body.api_key.strip() if body and body.api_key else None)
+    key = preview if preview else (sources.nvd_key() or None)
+    nvd, kev, epss = await asyncio.gather(verify.verify_nvd(S["ctx"].http, key), verify.verify_kev(S["ctx"].http), verify.verify_epss(S["ctx"].http))
+    now = datetime.now(timezone.utc).isoformat()
+    nvd["key_tested"] = "anteprima (non salvata)" if preview else {"db": "chiave salvata da UI", "env": "chiave da .env", "none": "nessuna chiave"}[sources.nvd_source()]
+    if not preview:
+        cur = await secrets.load(S["pool"], "nvd_api") or {}
+        await secrets.save(S["pool"], "nvd_api", {**cur, "last_verified_at": now, "last_verify_ok": nvd["ok"], "last_verify_message": nvd["message"]}, user.username)
+    return {"checked_at": now, "nvd": nvd, "kev": kev, "epss": epss, "all_ok": nvd["ok"] and kev["ok"] and epss["ok"]}

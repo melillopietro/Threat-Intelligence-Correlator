@@ -44,6 +44,10 @@ CREATE TABLE IF NOT EXISTS alerts (
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS ack_due timestamptz;
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS resolve_due timestamptz;
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS acknowledged_at timestamptz;
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS external_ticket_system text;
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS external_ticket_id text;
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS external_ticket_url text;
+ALTER TABLE alerts ADD COLUMN IF NOT EXISTS external_ticket_status text;
 UPDATE alerts SET acknowledged_at = updated_at WHERE acknowledged_at IS NULL AND status IN ('acknowledged','resolved','false_positive');
 ALTER TABLE alerts ADD COLUMN IF NOT EXISTS tenant_id text NOT NULL DEFAULT 'default';
 ALTER TABLE alerts ALTER COLUMN tenant_id DROP DEFAULT;
@@ -223,7 +227,7 @@ SLA_EXPR = ("CASE WHEN a.status = 'false_positive' THEN 'na' WHEN a.status = 're
             "WHEN now() > a.resolve_due OR (a.status = 'open' AND now() > a.ack_due) THEN 'breached' "
             "WHEN (a.status = 'open' AND now() > a.ack_due - 0.25 * (a.ack_due - a.first_seen)) OR now() > a.resolve_due - 0.25 * (a.resolve_due - a.first_seen) THEN 'at_risk' ELSE 'ok' END")
 
-ALERT_COLS = ("a.ack_due, a.resolve_due, a.acknowledged_at, a.resolved_at, " + SLA_EXPR + " AS sla_status, a.id, a.tenant_id, a.cve_id, a.asset_id, a.software_id, a.score, a.severity, a.status, a.labels, a.flags, a.confidence, "
+ALERT_COLS = ("a.ack_due, a.resolve_due, a.acknowledged_at, a.resolved_at, a.external_ticket_system, a.external_ticket_id, a.external_ticket_url, a.external_ticket_status, " + SLA_EXPR + " AS sla_status, a.id, a.tenant_id, a.cve_id, a.asset_id, a.software_id, a.score, a.severity, a.status, a.labels, a.flags, a.confidence, "
               "a.fixed_version, a.first_seen, a.last_seen, a.note, a.updated_by, a.context->'asset'->>'hostname' AS hostname, "
               "a.context->'software'->>'product' AS product, a.context->'software'->>'vendor' AS vendor, a.context->'software'->>'version' AS version, "
               "a.context->'asset'->>'network_zone' AS network_zone, (a.context->'asset'->>'internet_exposed')::boolean AS internet_exposed")

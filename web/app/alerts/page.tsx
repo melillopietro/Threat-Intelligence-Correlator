@@ -25,6 +25,7 @@ function AlertsInner() {
   const upd = (patch: Record<string, string | null>) => { setOff(0); f.set(patch); };
   const [qIn, setQIn] = useDraft(qUrl, (v) => upd({ q: v, cve: null }));
   const [rep, setRep] = useState<any>(null); const [data, setData] = useState<any>({ items: [], total: 0 });
+  const [glpiOn, setGlpiOn] = useState(false); const [tk, setTk] = useState('');
   const [sel, setSel] = useState<any>(null); const [note, setNote] = useState(''); const [err, setErr] = useState('');
   const openId = f.raw('open');
 
@@ -43,6 +44,9 @@ function AlertsInner() {
   // deep-link al dettaglio (?open=<id alert>), usato dalla dashboard
   useEffect(() => { if (openId) { setRep(null); setNote(''); api('/api/alerts/' + openId).then(setSel).catch((e) => setErr(e.message)); } }, [openId]);
   const close = () => { setSel(null); if (openId) f.set({ open: null }); };
+  // GLPI attivo per il cliente dell'alert aperto? (mostra il pulsante «Apri ticket»)
+  useEffect(() => { setGlpiOn(false); setTk(''); if (sel?.tenant_id) api('/api/integrations/glpi/status', { tenant: sel.tenant_id }).then((r) => setGlpiOn(!!r.enabled)).catch(() => {}); }, [sel?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const openTicket = async () => { setTk('…'); try { await api(`/api/alerts/${sel.id}/glpi-ticket`, { method: 'POST', tenant: sel.tenant_id }); setSel(await api('/api/alerts/' + sel.id)); setTk(''); load(); } catch (e: any) { setTk(e.message); } };
 
   const chips = [
     status !== 'open' && { key: 'status', label: `Stato: ${STATUS_LABEL[status] || status}` },
@@ -100,7 +104,7 @@ function AlertsInner() {
           { key: 'product', sortKey: 'product', label: 'Software', render: (r: any) => <>{r.product} {r.version}{r.vendor && <div><a href="#" className="hostlink" style={{ fontSize: 11, color: '#8d8d8d' }} title="Filtra per vendor" onClick={(e) => { e.preventDefault(); e.stopPropagation(); upd({ vendor: String(r.vendor).toLowerCase() }); }}>{r.vendor}</a></div>}</> },
           { key: 'labels', label: 'Tag', render: (r: any) => <Labels labels={r.labels} kev={r.flags?.kev} onPick={pickLabel} /> },
           { key: 'sla_status', sortKey: 'sla', label: 'SLA', render: (r: any) => <SlaPill s={r.sla_status} title={`presa in carico entro ${fmt(r.ack_due)} · gestione entro ${fmt(r.resolve_due)}`} /> },
-          { key: 'status', sortKey: 'status', label: 'Stato', render: (r: any) => <StatusPill s={r.status} /> },
+          { key: 'status', sortKey: 'status', label: 'Stato', render: (r: any) => <><StatusPill s={r.status} />{r.external_ticket_id && <a href={r.external_ticket_url} target="_blank" rel="noreferrer noopener" className="pill outline" style={{ ['--c' as any]: '#78a9ff', textDecoration: 'none', marginLeft: 4 }} title={`Ticket GLPI ${r.external_ticket_status || ''}`} onClick={(e) => e.stopPropagation()}>GLPI #{r.external_ticket_id}</a>}</> },
           { key: 'last_seen', sortKey: 'last_seen', label: 'Visto', render: (r: any) => fmt(r.last_seen) },
         ]} />
       <Pager total={data.total} offset={off} limit={LIMIT} set={setOff} />
@@ -116,6 +120,9 @@ function AlertsInner() {
             <dt>Match</dt><dd>{sel.confidence === 'cpe_exact' ? 'CPE esatto (livello 1)' : sel.confidence === 'osv_package_name' ? 'pacchetto OSV/GHSA per nome (confidenza inferiore: verifica che sia lo stesso pacchetto)' : 'vendor + product + versione (livello 2)'}</dd>
             <dt>Fix</dt><dd>{sel.fixed_version ? `aggiornare a >= ${sel.fixed_version}` : 'vedi advisory del vendor'}</dd>
             <dt>SLA</dt><dd><SlaPill s={sel.sla_status} /> presa in carico entro <b>{fmt(sel.ack_due)}</b>{sel.acknowledged_at ? ` (presa il ${fmt(sel.acknowledged_at)})` : ''} · gestione entro <b>{fmt(sel.resolve_due)}</b></dd>
+            {(sel.external_ticket_id || glpiOn) && <><dt>Ticket</dt><dd>{sel.external_ticket_id
+              ? <><a href={sel.external_ticket_url} target="_blank" rel="noreferrer noopener" className="pill outline" style={{ ['--c' as any]: '#78a9ff', textDecoration: 'none' }}>GLPI #{sel.external_ticket_id}</a> <span style={{ fontSize: 12, color: '#a8a8a8' }}>stato: {sel.external_ticket_status || '—'}</span></>
+              : can('analyst') ? <><Button size="sm" kind="tertiary" onClick={openTicket} disabled={tk === '…'}>{tk === '…' ? 'Creazione…' : 'Apri ticket GLPI'}</Button>{tk && tk !== '…' && <span style={{ color: '#fa4d56', fontSize: 12, marginLeft: 8 }}>{tk}</span>}</> : <span style={{ color: '#8d8d8d' }}>nessun ticket</span>}</dd></>}
             <dt>Stato</dt><dd><StatusPill s={sel.status} />{sel.updated_by ? ` (da ${sel.updated_by})` : ''}{sel.note ? ` — ${sel.note}` : ''}</dd>
           </dl>
           <Button size="sm" kind="ghost" onClick={showReport}>Report tecnico completo</Button>

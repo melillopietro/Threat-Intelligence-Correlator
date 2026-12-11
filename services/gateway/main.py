@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import re
 import time
 from contextlib import asynccontextmanager
 
@@ -20,7 +21,7 @@ TICK_SECONDS = 60
 
 ROUTES = {  # prefisso pubblico -> servizio interno (il path è mantenuto: /api/assets/x -> /assets/x)
     "cves": "INGESTION_URL", "ai": "INGESTION_URL", "sources": "INGESTION_URL", "collectors": "INGESTION_URL", "signals": "INGESTION_URL", "advisories": "INGESTION_URL", "assets": "ASSET_SERVICE_URL", "software": "SOFTWARE_SERVICE_URL",
-    "alerts": "MATCHING_URL", "keys": "MCP_URL", "tenants": "MATCHING_URL", "notifications": "NOTIFICATION_URL", "settings": "NOTIFICATION_URL", "reports": "NOTIFICATION_URL",
+    "alerts": "MATCHING_URL", "keys": "MCP_URL", "integrations": "INTEGRATIONS_URL", "tenants": "MATCHING_URL", "notifications": "NOTIFICATION_URL", "settings": "NOTIFICATION_URL", "reports": "NOTIFICATION_URL",
 }
 
 
@@ -120,7 +121,15 @@ async def proxy(svc: str, request: Request, path: str = ""):
         raise HTTPException(404, "Risorsa sconosciuta")
     if "authorization" not in request.headers:
         raise HTTPException(401, "Token mancante")
-    base = env(ROUTES[svc], required=True)
+    target = ROUTES[svc]
+    # percorsi che appartengono a un servizio diverso da quello del prefisso
+    if svc == "settings" and path.split("/")[0] == "nvd":
+        target = "INGESTION_URL"
+    elif svc == "settings" and path.split("/")[0] == "glpi":
+        target = "INTEGRATIONS_URL"
+    elif svc == "alerts" and re.fullmatch(r"\d+/glpi-ticket", path):
+        target = "INTEGRATIONS_URL"
+    base = env(target, required=True)
     url = f"{base}/{svc}" + (f"/{path}" if path else "")
     headers = {k: v for k, v in request.headers.items() if k in ("authorization", "content-type", "accept", "x-tenant")}
     try:
