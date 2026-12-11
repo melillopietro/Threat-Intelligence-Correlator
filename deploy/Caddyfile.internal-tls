@@ -1,0 +1,35 @@
+# Come Caddyfile ma con certificati autofirmati dalla CA interna di Caddy ("tls internal"):
+# per test della variante di produzione o per reti interne senza DNS pubblico. Uso: CADDYFILE=Caddyfile.internal-tls nel .env
+{
+	local_certs
+}
+
+(sicurezza) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+}
+
+{$WEB_HOST} {
+	import sicurezza
+	tls internal
+	encode zstd gzip
+	reverse_proxy web-ui:3000
+}
+
+{$API_HOST} {
+	import sicurezza
+	tls internal
+	reverse_proxy api-gateway:8000 {
+		flush_interval -1
+	}
+}
+
+{$AUTH_HOST} {
+	import sicurezza
+	tls internal
+	@riservato path /admin /admin/* /realms/master /realms/master/* /metrics /metrics/* /health /health/*
+	respond @riservato 403
+	reverse_proxy keycloak:8080
+}

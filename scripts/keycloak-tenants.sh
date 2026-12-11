@@ -5,8 +5,9 @@
 #   scripts/keycloak-tenants.sh user <username> <slug> [ruolo]   aggiunge l'utente al gruppo del cliente (ruolo default: client_viewer)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-set -a; . ./.env; set +a
-K="${KEYCLOAK_PUBLIC_URL}"; R="${KEYCLOAK_REALM}"
+set -a; . "${ENV_FILE:-./.env}"; set +a
+# In produzione la console admin non e' esposta: KEYCLOAK_ADMIN_URL (es. http://127.0.0.1:8080) la raggiunge dalla macchina stessa
+K="${KEYCLOAK_ADMIN_URL:-${KEYCLOAK_PUBLIC_URL}}"; R="${KEYCLOAK_REALM}"
 TOKEN=$(curl -s -d client_id=admin-cli -d "username=${KC_BOOTSTRAP_ADMIN_USERNAME}" --data-urlencode "password=${KC_BOOTSTRAP_ADMIN_PASSWORD}" -d grant_type=password \
   "$K/realms/master/protocol/openid-connect/token" | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
 H=(-H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json")

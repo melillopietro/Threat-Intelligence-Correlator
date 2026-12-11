@@ -1,0 +1,60 @@
+# Variante di PRODUZIONE: si somma a docker-compose.yml (nessun segreto qui, tutto da .env).
+#   Con COMPOSE_FILE nel .env (lo imposta ./scripts/gen-env.sh --domain ...):   docker compose up -d --build
+#   Oppure esplicito:  docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Differenze rispetto allo sviluppo:
+#   - un solo punto d'ingresso pubblico: reverse proxy Caddy con HTTPS automatico (80/443)
+#   - web, API e Keycloak NON sono piu' pubblicati sull'host; la console admin di Keycloak e' solo su 127.0.0.1:8080
+#   - Keycloak in modalita' "start" (non start-dev) dietro proxy
+#   - log ruotati; MailHog non partecipa (profilo dev)
+# Richiede Docker Compose >= 2.24 (tag !override).
+
+x-log: &log
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    networks: [backend]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      WEB_HOST: ${WEB_HOST:?imposta WEB_HOST (es. app.example.com)}
+      API_HOST: ${API_HOST:?imposta API_HOST (es. api.example.com)}
+      AUTH_HOST: ${AUTH_HOST:?imposta AUTH_HOST (es. auth.example.com)}
+      ACME_EMAIL: ${ACME_EMAIL:?imposta ACME_EMAIL (avvisi di scadenza certificati)}
+    volumes:
+      - ./deploy/${CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [web-ui, api-gateway, keycloak]
+    logging: *log
+
+  keycloak:
+    command: ["start", "--import-realm"]
+    environment:
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"            # TLS termina su Caddy; la porta 8080 non e' raggiungibile dall'esterno
+      KC_HOSTNAME_STRICT: "true"
+      KC_HEALTH_ENABLED: "true"
+    ports: !override ["${KEYCLOAK_ADMIN_BIND:-127.0.0.1}:${KEYCLOAK_ADMIN_PORT:-8080}:8080"]   # solo console/script di amministrazione dalla macchina stessa (o via tunnel SSH)
+    logging: *log
+
+  api-gateway:
+    ports: !reset []
+    logging: *log
+
+  web-ui:
+    ports: !reset []
+    logging: *log
+
+  ingestion-service: { logging: *log }
+  matching-engine: { logging: *log }
+  notification-service: { logging: *log }
+  asset-service: { logging: *log }
+  software-service: { logging: *log }
+  mcp-server: { logging: *log }
+
+volumes:
+  caddy_data:
+  caddy_config:

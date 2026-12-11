@@ -115,6 +115,7 @@ docker compose --profile dev up -d --build        # --profile dev avvia anche Ma
 1. **Primo accesso:** utente `admin`, password in `.env` (`KC_APP_ADMIN_PASSWORD`), da cambiare al primo login.
 2. **Dati demo:** importa [samples/assets_import.csv](samples/assets_import.csv) in **Asset → Importa CSV** e [samples/software_import.csv](samples/software_import.csv) in **Software → Importa CSV**.
 3. **Gestione tenant/utenti Keycloak:** `./scripts/keycloak-tenants.sh setup | group <slug> | user <utente> <slug> [ruolo]`.
+4. **Produzione (HTTPS, Caddy, backup):** `./scripts/gen-env.sh --domain example.com --email ops@example.com`, poi vedi [docs/PRODUZIONE.md](docs/PRODUZIONE.md).
 
 ---
 

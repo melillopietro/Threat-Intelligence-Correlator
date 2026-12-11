@@ -1,0 +1,34 @@
+# Reverse proxy di produzione: HTTPS automatico (Let's Encrypt) per i tre host pubblici.
+# I DNS di WEB_HOST, API_HOST e AUTH_HOST devono puntare a questo server e le porte 80/443 devono essere raggiungibili.
+{
+	email {$ACME_EMAIL}
+}
+
+(sicurezza) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+}
+
+{$WEB_HOST} {
+	import sicurezza
+	encode zstd gzip
+	reverse_proxy web-ui:3000
+}
+
+{$API_HOST} {
+	import sicurezza
+	# nessuna compressione/bufferizzazione: serve per lo stream SSE (/api/stream)
+	reverse_proxy api-gateway:8000 {
+		flush_interval -1
+	}
+}
+
+{$AUTH_HOST} {
+	import sicurezza
+	# console di amministrazione, realm master e metriche non sono esposti su Internet
+	@riservato path /admin /admin/* /realms/master /realms/master/* /metrics /metrics/* /health /health/*
+	respond @riservato 403
+	reverse_proxy keycloak:8080
+}
