@@ -119,7 +119,11 @@ ZERO-DAY: in KEV (o "exploited in the wild") **e** nessun riferimento con tag `P
 - Al salvataggio viene pubblicato `sla.changed` e le scadenze vengono ricalcolate. Filtro e ordinamento per SLA in Alert, banner in Dashboard, colonne in CSV, riga SLA nelle email e nei KPI dei report.
 
 ## Fase 3: contesto OSINT, AI selettiva, chiavi API e MCP
-- **Contesto OSINT**: feed RSS/Atom di vendor/CERT, RansomLook (gruppi ransomware) e MITRE ATT&CK (ijson streaming), correlati alle CVE con lessico e regola di adiacenza. Ogni collector appare nel pannello telemetria con abilitazione e sync manuale. Verificare i termini di licenza di ciascuna fonte prima dell'uso commerciale.
+- **Contesto OSINT**: feed RSS/Atom di vendor/CERT, RansomLook (gruppi ransomware) e MITRE ATT&CK (ijson streaming), correlati alle CVE con lessico e regola di adiacenza. Ogni collector appare nel pannello telemetria con abilitazione e sync manuale. Licenze e termini verificati in `docs/LICENSES.md` (e in piattaforma, pagina Fonti e licenze): diverse fonti risultano non verificate o restrittive.
 - **AI selettiva e provider-agnostic** (`LLM_PROVIDER` = none | anthropic | openai (anche compatibili) | gemini | ollama; chiave solo da `.env`): riceve esclusivamente dati pubblici della CVE, mai inventario o dati cliente. Output validato e marcato "generato da AI"; cache, limiti `AI_MAX_PER_DAY` / `AI_MAX_PER_USER_HOUR`; modalità automatica opzionale `AI_AUTO_ENABLED`.
 - **STIX 2.1 e mappa concettuale**: generati in modo deterministico (bundle validato con `stix2`), esportabili dalla scheda CVE.
 - **Chiavi API e server MCP**: chiavi `tic_…` mostrate una sola volta, nel DB solo l'hash SHA-256; legate a un cliente, con scadenza e revoca. Il server MCP (JSON-RPC 2.0, `/mcp`) espone 6 strumenti di sola lettura, rate limit 120/min, controllo Origin.
+
+## Frequenza di aggiornamento delle fonti
+- Tutte le fonti sono interrogate ogni **60 secondi** di default. L'intervallo si modifica per fonte (o per tutte insieme) da Admin → Fonti dati e collector; minimo 30 s, massimo 7 giorni. Il valore è salvato in `collector_sources.interval_seconds`; le vecchie variabili `*_POLL_SECONDS` e `EPSS_REFRESH_HOURS` non esistono più.
+- Il cambio di intervallo ha effetto subito (la fonte esegue un ciclo e riparte con la nuova cadenza). I backfill mantengono la corsa accelerata finché hanno lavoro arretrato.

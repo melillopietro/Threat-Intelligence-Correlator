@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from tic.settings import env
+from . import licenses
 
 log = logging.getLogger("ingestion.telemetry")
 
@@ -13,41 +14,41 @@ OSINT_LICENSE = "Si conservano titolo, link ed estratto breve (testo completo no
 
 # id -> (etichetta, tipo, intervallo di default in secondi, licenza/termini, URL)
 SOURCES: dict[str, dict] = {
-    "nvd": dict(label="NVD - CVE modificate", kind="api", every=int(env("NVD_POLL_SECONDS", "60")), url="https://services.nvd.nist.gov/rest/json/cves/2.0",
+    "nvd": dict(label="NVD - CVE modificate", kind="api", every=60, url="https://services.nvd.nist.gov/rest/json/cves/2.0",
                 license="Dati pubblici NIST (uso consentito, richiede API key per volumi)"),
-    "kev": dict(label="CISA KEV - exploit noti", kind="json", every=int(env("KEV_POLL_SECONDS", "900")), url="https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
-                license="Pubblico dominio (CISA)"),
-    "kev_backfill": dict(label="Storico KEV da NVD", kind="api", every=3600, url="https://services.nvd.nist.gov/rest/json/cves/2.0", license="Dati pubblici NIST"),
-    "epss": dict(label="FIRST EPSS - score e storico giornaliero", kind="api", every=int(env("EPSS_REFRESH_HOURS", "24")) * 3600, url="https://api.first.org/data/v1/epss",
-                 license="Uso libero con citazione della fonte (FIRST)"),
-    "cve_org": dict(label="CVE.org - soluzioni, workaround, SSVC", kind="api", every=600, url="https://cveawg.mitre.org/api/cve/", license="Dati CVE Program (uso consentito)"),
-    "inventory": dict(label="Backfill NVD per CPE dell'inventario", kind="api", every=900, url="https://services.nvd.nist.gov/rest/json/cves/2.0", license="Dati pubblici NIST"),
-    "euvd": dict(label="ENISA EUVD - database europeo delle vulnerabilità", kind="api", every=int(env("EUVD_POLL_SECONDS", "1800")), url="https://euvd.enisa.europa.eu/",
-                 license="ENISA: verificare i termini di riuso prima di ridistribuire i dati"),
-    "osv_enrich": dict(label="OSV.dev - alias GHSA e pacchetti per le CVE", kind="api", every=int(env("OSV_POLL_SECONDS", "3600")), url="https://api.osv.dev/v1/vulns/",
+    "kev": dict(label="CISA KEV - exploit noti", kind="json", every=60, url="https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+                license="Termini CISA non verificati (vedi Fonti e licenze)"),
+    "kev_backfill": dict(label="Storico KEV da NVD", kind="api", every=60, url="https://services.nvd.nist.gov/rest/json/cves/2.0", license="Dati pubblici NIST"),
+    "epss": dict(label="FIRST EPSS - score e storico giornaliero", kind="api", every=60, url="https://api.first.org/data/v1/epss",
+                 license="Dati gratuiti FIRST; licenza esplicita non trovata: citare la fonte"),
+    "cve_org": dict(label="CVE.org - soluzioni, workaround, SSVC", kind="api", every=60, url="https://cveawg.mitre.org/api/cve/", license="Dati CVE Program (uso consentito)"),
+    "inventory": dict(label="Backfill NVD per CPE dell'inventario", kind="api", every=60, url="https://services.nvd.nist.gov/rest/json/cves/2.0", license="Dati pubblici NIST"),
+    "euvd": dict(label="ENISA EUVD - database europeo delle vulnerabilità", kind="api", every=60, url="https://euvd.enisa.europa.eu/",
+                 license="Termini ENISA non verificati (vedi Fonti e licenze)"),
+    "osv_enrich": dict(label="OSV.dev - alias GHSA e pacchetti per le CVE", kind="api", every=60, url="https://api.osv.dev/v1/vulns/",
                        license="OSV: CC-BY 4.0 / CC0 secondo la sorgente del record"),
-    "osv_inventory": dict(label="OSV/GHSA - vulnerabilità sui pacchetti dell'inventario", kind="api", every=int(env("OSV_INVENTORY_SECONDS", "21600")),
+    "osv_inventory": dict(label="OSV/GHSA - vulnerabilità sui pacchetti dell'inventario", kind="api", every=60,
                           url="https://api.osv.dev/v1/querybatch", license="OSV: CC-BY 4.0 / CC0; GitHub Advisory Database: CC-BY 4.0"),
-    "feed_cisa_ics": dict(label="Advisory CISA ICS (RSS)", kind="rss", every=int(env("FEED_POLL_SECONDS", "1800")), url="https://www.cisa.gov/cybersecurity-advisories/ics-advisories.xml",
-                          license="Pubblico dominio (CISA)"),
-    "feed_cert_eu": dict(label="Advisory CERT-EU (RSS)", kind="rss", every=int(env("FEED_POLL_SECONDS", "1800")), url="https://cert.europa.eu/publications/security-advisories-rss",
-                         license="CERT-EU: verificare i termini di riuso; si memorizzano solo titolo, link e breve estratto"),
-    "feed_cert_agid": dict(label="CERT-AgID (RSS)", kind="rss", every=int(env("FEED_POLL_SECONDS", "1800")), url="https://cert-agid.gov.it/feed/",
+    "feed_cisa_ics": dict(label="Advisory CISA ICS (RSS)", kind="rss", every=60, url="https://www.cisa.gov/cybersecurity-advisories/ics-advisories.xml",
+                          license="Termini CISA non verificati (vedi Fonti e licenze)"),
+    "feed_cert_eu": dict(label="Advisory CERT-EU (RSS)", kind="rss", every=60, url="https://cert.europa.eu/publications/security-advisories-rss",
+                         license="CC BY 4.0 (CERT-EU): citare la fonte; si memorizzano solo titolo, link e breve estratto"),
+    "feed_cert_agid": dict(label="CERT-AgID (RSS)", kind="rss", every=60, url="https://cert-agid.gov.it/feed/",
                            license="CC BY 4.0 (CERT-AgID): citare la fonte"),
-    "feed_ncsc_uk": dict(label="NCSC UK (RSS)", kind="rss", every=int(env("FEED_POLL_SECONDS", "1800")), url="https://www.ncsc.gov.uk/api/1/services/v1/all-rss-feed.xml",
-                         license="Open Government Licence v3.0 (NCSC UK)"),
-    "osint_unit42": dict(label="CTI: Unit 42 (Palo Alto)", kind="rss", every=3600, url="https://unit42.paloaltonetworks.com/feed/", license=OSINT_LICENSE),
-    "osint_microsoft": dict(label="CTI: Microsoft Security Blog", kind="rss", every=3600, url="https://www.microsoft.com/en-us/security/blog/feed/", license=OSINT_LICENSE),
-    "osint_securelist": dict(label="CTI: Securelist (Kaspersky GReAT) - disabilitata: non raggiungibile dal container", enabled=False, kind="rss", every=3600, url="https://securelist.com/feed/", license=OSINT_LICENSE),
-    "osint_socket": dict(label="CTI: Socket (supply chain open source)", kind="atom", every=3600, url="https://socket.dev/api/blog/feed.atom", license=OSINT_LICENSE),
-    "osint_dfir": dict(label="CTI: The DFIR Report", kind="rss", every=3600, url="https://thedfirreport.com/feed/", license=OSINT_LICENSE),
-    "osint_talos": dict(label="CTI: Cisco Talos", kind="rss", every=3600, url="https://blog.talosintelligence.com/rss/", license=OSINT_LICENSE),
-    "osint_bleeping": dict(label="CTI: BleepingComputer", kind="rss", every=3600, url="https://www.bleepingcomputer.com/feed/", license=OSINT_LICENSE),
-    "ransomlook": dict(label="RansomLook - gruppi ransomware e attività", kind="api", every=3600, url="https://www.ransomlook.io/api/groups",
-                       license="CC BY 4.0 (RansomLook, da confermare sul sito): si conservano solo nome del gruppo e conteggi, mai dati delle vittime"),
-    "attack": dict(label="MITRE ATT&CK - tecniche e attori", kind="json", every=7 * 86400, url="https://github.com/mitre-attack/attack-stix-data",
+    "feed_ncsc_uk": dict(label="NCSC UK (RSS)", kind="rss", every=60, url="https://www.ncsc.gov.uk/api/1/services/v1/all-rss-feed.xml",
+                         license="Licenza NCSC UK non verificata (vedi Fonti e licenze)"),
+    "osint_unit42": dict(label="CTI: Unit 42 (Palo Alto)", kind="rss", every=60, url="https://unit42.paloaltonetworks.com/feed/", license=OSINT_LICENSE),
+    "osint_microsoft": dict(label="CTI: Microsoft Security Blog", kind="rss", every=60, url="https://www.microsoft.com/en-us/security/blog/feed/", license=OSINT_LICENSE),
+    "osint_securelist": dict(label="CTI: Securelist (Kaspersky GReAT) - disabilitata: non raggiungibile dal container", enabled=False, kind="rss", every=60, url="https://securelist.com/feed/", license=OSINT_LICENSE),
+    "osint_socket": dict(label="CTI: Socket (supply chain open source)", kind="atom", every=60, url="https://socket.dev/api/blog/feed.atom", license=OSINT_LICENSE),
+    "osint_dfir": dict(label="CTI: The DFIR Report", kind="rss", every=60, url="https://thedfirreport.com/feed/", license=OSINT_LICENSE),
+    "osint_talos": dict(label="CTI: Cisco Talos", kind="rss", every=60, url="https://blog.talosintelligence.com/rss/", license=OSINT_LICENSE),
+    "osint_bleeping": dict(label="CTI: BleepingComputer", kind="rss", every=60, url="https://www.bleepingcomputer.com/feed/", license=OSINT_LICENSE),
+    "ransomlook": dict(label="RansomLook - gruppi ransomware e attività", kind="api", every=60, url="https://www.ransomlook.io/api/groups",
+                       license="CC BY 4.0 (RansomLook): si conservano solo nome del gruppo e conteggi, mai dati delle vittime"),
+    "attack": dict(label="MITRE ATT&CK - tecniche e attori", kind="json", every=60, url="https://github.com/mitre-attack/attack-stix-data",
                    license="MITRE ATT&CK®: licenza royalty-free con attribuzione (© The MITRE Corporation)"),
-    "ai_auto": dict(label="Arricchimento AI automatico (CVE critiche/KEV su clienti)", kind="ai", every=1800, url="", license="Solo dati pubblici sulle CVE inviati al provider LLM configurato"),
+    "ai_auto": dict(label="Arricchimento AI automatico (CVE critiche/KEV su clienti)", kind="ai", every=60, url="", license="Solo dati pubblici sulle CVE inviati al provider LLM configurato"),
 }
 
 T: dict = {"pool": None, "wake": {}, "manual": set(), "next": {}, "running": set(), "enabled": {}}   # manual = richiesto ma non ancora partito
@@ -77,6 +78,11 @@ def wake(cid: str, manual: bool = False):
     _ev(cid).set()
 
 
+def recalc(cid: str):
+    """Nuovo intervallo impostato: interrompe l'attesa in corso, il ciclo riparte con la nuova cadenza."""
+    _ev(cid).set()
+
+
 async def nap(cid: str, seconds: float):
     """Attesa tra due cicli: si interrompe con 'esegui ora' (o con un evento, es. cambio inventario)."""
     ev = _ev(cid)
@@ -86,6 +92,16 @@ async def nap(cid: str, seconds: float):
         await asyncio.wait_for(ev.wait(), seconds)
     except asyncio.TimeoutError:
         pass
+
+
+MIN_INTERVAL, MAX_INTERVAL = 30, 7 * 86400
+DEFAULT_INTERVAL = 60
+
+
+async def interval(cid: str) -> int:
+    """Intervallo effettivo: impostazione salvata (Admin) oppure 60 s di default."""
+    v = await T["pool"].fetchval("SELECT interval_seconds FROM collector_sources WHERE id=$1", cid)
+    return int(v) if v else int(SOURCES[cid].get("every", DEFAULT_INTERVAL))
 
 
 async def enabled(cid: str) -> bool:
@@ -117,14 +133,15 @@ async def loop(cid: str, body, every: float | None = None, first_delay: float = 
     if first_delay:
         await nap(cid, first_delay)
     while True:
-        secs = (every() if callable(every) else every) or SOURCES[cid]["every"]
         try:
             if await enabled(cid):
                 async with track(cid) as run:
                     await body(run)
         except Exception as e:
             log.warning("collector %s: %s", cid, e)
-        await nap(cid, secs)
+        base = await interval(cid)                           # riletto dopo l'esecuzione: un cambio di intervallo vale dal ciclo successivo
+        fast = every() if callable(every) else None          # catch-up adattivo (backfill): mai piu' lento dell'intervallo impostato
+        await nap(cid, min(fast, base) if fast else base)
 
 
 # ---------------------------------------------------------------- stato e quality gate
@@ -137,9 +154,10 @@ async def status_list() -> list[dict]:
         errors = await pool.fetchval("SELECT count(*) FROM collector_runs WHERE source_id=$1 AND status='error' AND started_at > now() - interval '24 hours'", cid)
         en = await enabled(cid)
         nxt = T["next"].get(cid)
-        out.append({"id": cid, "label": meta["label"], "kind": meta["kind"], "interval_seconds": meta["every"], "license": meta["license"], "url": meta["url"],
+        out.append({"id": cid, "label": meta["label"], "kind": meta["kind"], "interval_seconds": await interval(cid), "license": meta["license"], "url": meta["url"],
                     "enabled": en, "running": cid in T["running"], "last": dict(last) if last else None, "last_ok_at": last_ok["finished_at"] if last_ok else None,
-                    "next_run_at": datetime.fromtimestamp(nxt, timezone.utc) if nxt and en else None, "errors_24h": errors})
+                    "next_run_at": datetime.fromtimestamp(nxt, timezone.utc) if nxt and en else None, "errors_24h": errors,
+                    "license_info": licenses.info(cid)})
     return out
 
 

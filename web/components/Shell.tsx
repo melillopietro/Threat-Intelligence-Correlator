@@ -1,6 +1,6 @@
 'use client';
 import { Header, HeaderGlobalAction, HeaderGlobalBar, HeaderName } from '@carbon/react';
-import { Application, Dashboard, Logout, Menu, Report, ServerDns, Settings, Security, WarningAlt, ChevronLeft } from '@carbon/icons-react';
+import { Application, Dashboard, Logout, Menu, Report, ServerDns, Information, Settings, Security, WarningAlt, ChevronLeft } from '@carbon/icons-react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -15,6 +15,7 @@ const NAV = [
   { href: '/cves', label: 'CVE Intelligence', icon: Security, min: 'viewer' },
   { href: '/assets', label: 'Asset', icon: ServerDns, min: 'viewer' },
   { href: '/software', label: 'Software', icon: Application, min: 'viewer' },
+  { href: '/fonti', label: 'Fonti e licenze', icon: Information, min: 'viewer' },
   { href: '/reports', label: 'Report', icon: Report, min: 'analyst' },
   { href: '/admin', label: 'Amministrazione', icon: Settings, min: 'admin' },
 ];
@@ -67,7 +68,8 @@ function Frame({ children }: { children: React.ReactNode }) {
           <ChevronLeft size={20} style={{ transform: collapsed ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} /><span className="lbl">Comprimi menu</span>
         </button>
       </aside>
-      <main key={tenant} className={`shell-main ${collapsed ? 'wide' : ''}`}>{children}</main>
+      <main key={tenant} className={`shell-main ${collapsed ? 'wide' : ''}`}>{children}
+        <footer className="attrib">Dati: NVD (NIST), CISA, CVE Program, FIRST EPSS, OSV/GitHub Advisory DB, ENISA EUVD, CERT-EU, CERT-AgID, NCSC UK, RansomLook, MITRE ATT&amp;CK® e blog CTI citati. <Link href="/fonti">Fonti, licenze e attribuzioni</Link></footer></main>
     </>
   );
 }

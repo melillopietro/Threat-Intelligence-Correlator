@@ -62,7 +62,7 @@ export function CveProvider({ children }: { children: React.ReactNode }) {
       <Modal open={!!id} passiveModal size="lg" modalHeading={id || ''} onRequestClose={() => setId(null)}>
         {err && <InlineNotification kind="error" title="CVE non disponibile" subtitle={err} hideCloseButton />}
         {!cve && !err && <p>Caricamento…</p>}
-        {cve && (
+        {cve && (<>
           <Accordion size="lg" isFlush>
             <AccordionItem title="Panoramica" open>
               <div style={{ marginBottom: 8 }}><Labels labels={cve.labels} kev={cve.in_kev} /> {cve.vuln_status && <Tag type="outline" size="sm">{cve.vuln_status}</Tag>}</div>
@@ -212,7 +212,8 @@ export function CveProvider({ children }: { children: React.ReactNode }) {
               {!(cve.refs || []).length && <span style={{ fontSize: 13 }}>Nessun riferimento.</span>}
             </AccordionItem>
           </Accordion>
-        )}
+          <p className="attrib" style={{ marginTop: 12 }}>Fonti dei dati: NVD (NIST), CISA KEV, FIRST EPSS{cve.euvd ? ', ENISA EUVD' : ''}{cve.osv?.ghsa?.length ? ', OSV/GitHub Advisory Database (CC BY 4.0)' : ''}{(cve.advisories_ext || []).length ? ', advisory istituzionali' : ''}. <a href="/fonti">Licenze e attribuzioni</a></p>
+        </>)}
       </Modal>
     </Ctx.Provider>
   );

@@ -22,7 +22,7 @@ from tic.http import internal_get
 from tic.settings import env, env_bool
 from tic.tenancy import ALL, scope_ctx
 
-from . import aienrich, collectors, osint, sources, store
+from . import licenses, aienrich, collectors, osint, sources, store
 from . import telemetry as tel
 from .labels import compute_labels
 
@@ -476,6 +476,13 @@ async def stats(_=Depends(require("viewer"))):
 
 
 # ------------------------------------------------------------------ collector, qualita' dei dati, segnali, advisory
+@app.get("/sources")
+async def sources_attribution(_=Depends(require("viewer"))):
+    """Fonti, licenze e attribuzioni: visibile a tutti gli utenti (anche clienti)."""
+    return [{"id": cid, "label": m["label"], "url": m["url"], "enabled": await tel.enabled(cid), **(licenses.info(cid) or {})}
+            for cid, m in tel.SOURCES.items() if cid in licenses.REGISTRY]
+
+
 @app.get("/collectors")
 async def collectors_status(_=Depends(require("analyst"))):
     return await tel.status_list()
@@ -501,15 +508,24 @@ async def collector_run(cid: str, user=Depends(require("admin"))):
 
 
 class CollectorPatch(BaseModel):
-    enabled: bool
+    enabled: bool | None = None
+    interval_seconds: int | None = None
 
 
 @app.patch("/collectors/{cid}")
 async def collector_patch(cid: str, body: CollectorPatch, _=Depends(require("admin"))):
     if cid not in tel.SOURCES:
         raise HTTPException(404, "Collector sconosciuto")
-    await S["pool"].execute("UPDATE collector_sources SET enabled=$2, updated_at=now() WHERE id=$1", cid, body.enabled)
-    return {"id": cid, "enabled": body.enabled}
+    if body.enabled is None and body.interval_seconds is None:
+        raise HTTPException(422, "Nulla da aggiornare")
+    if body.interval_seconds is not None and not tel.MIN_INTERVAL <= body.interval_seconds <= tel.MAX_INTERVAL:
+        raise HTTPException(422, f"Intervallo non valido: da {tel.MIN_INTERVAL} secondi a 7 giorni")
+    if body.enabled is not None:
+        await S["pool"].execute("UPDATE collector_sources SET enabled=$2, updated_at=now() WHERE id=$1", cid, body.enabled)
+    if body.interval_seconds is not None:
+        await S["pool"].execute("UPDATE collector_sources SET interval_seconds=$2, updated_at=now() WHERE id=$1", cid, body.interval_seconds)
+        tel.recalc(cid)
+    return {"id": cid, "enabled": await tel.enabled(cid), "interval_seconds": await tel.interval(cid)}
 
 
 @app.get("/collectors/{cid}/runs")

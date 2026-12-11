@@ -4,7 +4,8 @@ ALTER TABLE cves ADD COLUMN IF NOT EXISTS euvd_id text;
 ALTER TABLE cves ADD COLUMN IF NOT EXISTS osv jsonb;
 ALTER TABLE cves ADD COLUMN IF NOT EXISTS osv_affected jsonb;
 ALTER TABLE cves ADD COLUMN IF NOT EXISTS osv_checked boolean NOT NULL DEFAULT false;
-CREATE TABLE IF NOT EXISTS collector_sources (id text PRIMARY KEY, enabled boolean NOT NULL DEFAULT true, updated_at timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS collector_sources (id text PRIMARY KEY, enabled boolean NOT NULL DEFAULT true, interval_seconds int, updated_at timestamptz DEFAULT now());
+ALTER TABLE collector_sources ADD COLUMN IF NOT EXISTS interval_seconds int;
 CREATE TABLE IF NOT EXISTS collector_runs (id bigserial PRIMARY KEY, source_id text NOT NULL, trigger text, status text NOT NULL,
   started_at timestamptz DEFAULT now(), finished_at timestamptz, items int DEFAULT 0, error_message text);
 CREATE INDEX IF NOT EXISTS collector_runs_src ON collector_runs (source_id, id DESC);

@@ -19,7 +19,7 @@ log = logging.getLogger("gateway")
 TICK_SECONDS = 60
 
 ROUTES = {  # prefisso pubblico -> servizio interno (il path è mantenuto: /api/assets/x -> /assets/x)
-    "cves": "INGESTION_URL", "ai": "INGESTION_URL", "collectors": "INGESTION_URL", "signals": "INGESTION_URL", "advisories": "INGESTION_URL", "assets": "ASSET_SERVICE_URL", "software": "SOFTWARE_SERVICE_URL",
+    "cves": "INGESTION_URL", "ai": "INGESTION_URL", "sources": "INGESTION_URL", "collectors": "INGESTION_URL", "signals": "INGESTION_URL", "advisories": "INGESTION_URL", "assets": "ASSET_SERVICE_URL", "software": "SOFTWARE_SERVICE_URL",
     "alerts": "MATCHING_URL", "keys": "MCP_URL", "tenants": "MATCHING_URL", "notifications": "NOTIFICATION_URL", "settings": "NOTIFICATION_URL", "reports": "NOTIFICATION_URL",
 }
 

@@ -7,6 +7,7 @@ import { SimpleTable, fmt } from './ui';
 
 const GATE: Record<string, [string, string]> = { ok: ['OK', '#42be65'], warn: ['ATTENZIONE', '#f1c21b'], fail: ['CRITICO', '#fa4d56'] };
 const ago = (iso?: string) => { if (!iso) return '—'; const diff = new Date(iso).getTime() - Date.now(); const a = Math.round(Math.abs(diff) / 60000); const t = a < 1 ? 'pochi secondi' : a < 60 ? `${a} min` : a < 2880 ? `${Math.round(a / 60)} h` : `${Math.round(a / 1440)} g`; return diff > 0 ? `tra ${t}` : `${t} fa`; };
+const PRESETS = [30, 60, 120, 300, 900, 1800, 3600, 21600, 86400, 604800];
 const every = (s: number) => (s < 120 ? `${s} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`);
 
 export function statusOf(c: any): [string, string] {
@@ -27,6 +28,13 @@ export default function Collectors() {
   useEffect(() => { load(); const t = setInterval(load, 8000); return () => clearInterval(t); }, [load]);
 
   const run = async (c: any) => { try { await api(`/api/collectors/${c.id}/run`, { method: 'POST' }); setMsg({ kind: 'success', title: 'Sincronizzazione richiesta', subtitle: c.label }); load(); } catch (e: any) { setMsg({ kind: 'error', title: 'Non avviata', subtitle: e.message }); } };
+  const setEvery = async (c: any, secs: number) => { try { await api(`/api/collectors/${c.id}`, { method: 'PATCH', body: { interval_seconds: secs } }); setMsg({ kind: 'success', title: 'Intervallo aggiornato', subtitle: `${c.label}: ogni ${every(secs)}` }); load(); } catch (e: any) { setMsg({ kind: 'error', title: 'Intervallo non salvato', subtitle: e.message }); } };
+  const [all, setAll] = useState(60);
+  const setAllEvery = async () => { try { await Promise.all(list.map((c) => api(`/api/collectors/${c.id}`, { method: 'PATCH', body: { interval_seconds: all } }))); setMsg({ kind: 'success', title: 'Intervallo aggiornato per tutte le fonti', subtitle: `ogni ${every(all)}` }); load(); } catch (e: any) { setMsg({ kind: 'error', title: 'Non applicato', subtitle: e.message }); } };
+  const EverySel = ({ v, onChange, id }: { v: number; onChange: (n: number) => void; id: string }) => (
+    <select id={id} aria-label="Intervallo" className="tenant-select" style={{ height: '1.75rem', marginRight: 0, fontSize: 12 }} value={v} onChange={(e) => onChange(Number(e.target.value))}>
+      {(PRESETS.includes(v) ? PRESETS : [...PRESETS, v].sort((a, b) => a - b)).map((n) => <option key={n} value={n}>{every(n)}</option>)}
+    </select>);
   const toggle = async (c: any) => { try { await api(`/api/collectors/${c.id}`, { method: 'PATCH', body: { enabled: !c.enabled } }); load(); } catch (e: any) { setMsg({ kind: 'error', title: 'Errore', subtitle: e.message }); } };
   const history = async (c: any) => setHist({ c, runs: await api(`/api/collectors/${c.id}/runs?limit=40`) });
 
@@ -41,11 +49,16 @@ export default function Collectors() {
               <b style={{ color: GATE[g.status][1] }}>{GATE[g.status][0]}</b> · {g.label}: {g.message}</div>))}
         </div>)}
       {q && q.gates.every((g: any) => g.status === 'ok') && <div style={{ fontSize: 13, color: '#42be65', marginBottom: 10 }}>Tutti i controlli di qualità sono superati ({q.gates.length}).</div>}
+      {can('admin') && <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 12px', fontSize: 13 }}>
+        <span>Imposta l&apos;intervallo di tutte le fonti a</span><EverySel id="int-all" v={all} onChange={setAll} />
+        <Button size="sm" kind="tertiary" onClick={setAllEvery}>Applica a tutte</Button>
+        <span style={{ color: '#8d8d8d' }}>(minimo 30 s)</span></div>}
       <SimpleTable rows={list} empty="Nessun collector" cols={[
-        { key: 'label', label: 'Fonte', render: (c: any) => <span className="wrap" style={{ minWidth: 200, display: 'inline-block' }}><b>{c.label}</b><br /><span style={{ fontSize: 11, color: '#8d8d8d' }}>{c.license}</span></span> },
+        { key: 'label', label: 'Fonte', render: (c: any) => <span className="wrap" style={{ minWidth: 200, display: 'inline-block' }}><b>{c.label}</b><br /><span style={{ fontSize: 11, color: '#8d8d8d' }}>{c.license}</span>{c.license_info && <> <a href="/fonti" className="pill outline" style={{ ['--c' as any]: c.license_info.status === 'verified' ? '#42be65' : c.license_info.status === 'restricted' ? '#fa4d56' : '#f1c21b', fontSize: 10 }}>licenza {c.license_info.status_label}</a></>}</span> },
         { key: 'status', label: 'Stato', render: (c: any) => { const [t, col] = statusOf(c); return <span className="pill outline" style={{ ['--c' as any]: col }}>{t.toUpperCase()}</span>; } },
         { key: 'last', label: 'Ultima esecuzione', render: (c: any) => c.last ? <span style={{ fontSize: 12 }}>{ago(c.last.finished_at)} · {c.last.items} el. · {c.last.trigger === 'manual' ? 'manuale' : 'auto'}</span> : '—' },
-        { key: 'next', label: 'Prossima', render: (c: any) => <span style={{ fontSize: 12 }}>{c.enabled ? ago(c.next_run_at) : '—'} <span style={{ color: '#6f6f6f' }}>(ogni {every(c.interval_seconds)})</span></span> },
+        { key: 'next', label: 'Prossima', render: (c: any) => <span style={{ fontSize: 12 }}>{c.enabled ? ago(c.next_run_at) : '—'} </span> },
+        { key: 'every', label: 'Intervallo', render: (c: any) => can('admin') ? <EverySel id={`int-${c.id}`} v={c.interval_seconds} onChange={(n) => setEvery(c, n)} /> : <span style={{ fontSize: 12 }}>ogni {every(c.interval_seconds)}</span> },
         { key: 'errors', label: 'Errori 24h', render: (c: any) => <span style={{ color: c.enabled && c.errors_24h ? '#fa4d56' : '#8d8d8d' }}>{c.enabled ? c.errors_24h : '—'}</span> },
         { key: 'err', label: 'Ultimo errore', render: (c: any) => <span className="wrap" style={{ fontSize: 12, color: '#fa4d56', display: 'inline-block', maxWidth: 220, whiteSpace: 'normal', wordBreak: 'break-word' }}>{c.enabled && c.last?.status === 'error' ? c.last.error_message : ''}</span> },
         { key: 'a', label: '', sticky: true, render: (c: any) => (
