@@ -20,12 +20,14 @@ flowchart TB
     SW["software-service\nCRUD + CSV + CPE L1/L2"]
     MAT["matching-engine\nCPE/OSV Matching · Scoring 0-100 · SLA"]
     NOT["notification-service\nDigest SMTP · Report NIS2/DORA · AI Selettiva"]
+    INT["integrations-service\nGLPI CMDB + Ticket bidirezionali"]
 
     BUS[("Redis\nPub/Sub eventi live")]
     DB_CVE[("cve_intel_db\nCVE · KEV · EPSS · EUVD · OSV\nAlerts · SLA · Notifications (RLS)")]
     DB_AST[("asset_db\nAssets (RLS)")]
     DB_SW[("software_db\nSoftware (RLS)")]
     SMTP["SMTP / MailHog (:8025)"]
+    GLPI["GLPI (apirest.php)\nCMDB & Ticketing"]
 
     Browser -->|PKCE OIDC| KC
     Browser -->|Bearer JWT + SSE| GW
@@ -36,6 +38,7 @@ flowchart TB
     GW --> SW
     GW --> MAT
     GW --> NOT
+    GW --> INT
     MCP --> ING
     MCP --> MAT
 
@@ -45,12 +48,17 @@ flowchart TB
     MAT --> DB_CVE
     NOT --> DB_CVE
     NOT --> SMTP
+    INT --> AST
+    INT --> SW
+    INT --> DB_CVE
+    INT <--> GLPI
 
     ING <--> BUS
     AST <--> BUS
     SW <--> BUS
     MAT <--> BUS
     NOT <--> BUS
+    INT <--> BUS
     GW <--> BUS
 ```
 
@@ -77,6 +85,11 @@ flowchart TB
 - **Scheda CVE Arricchita, STIX 2.1, Mappa Concettuale & AI Selettiva:**
   - CVSS v4/v3, EPSS, KEV, **CISA SSVC**, remediation e guida tecnica contestuale (verifica, mitigazioni, detection, post-patch), **mappa concettuale interattiva** e **bundle STIX 2.1 validato**.
   - **AI provider-agnostic** (`none` | `anthropic` | `openai` | `gemini` | `ollama`) **strettamente isolata**: riceve *solo* dati pubblici della CVE (mai inventario né dati cliente), con cache e limiti giornalieri/orari.
+- **Dashboard Interattiva & Filtri Sincronizzati via URL:**
+  - Tutti i KPI, i segmenti del Risk Banner, gli spicchi del Donut severità, le barre Vendor, la panoramica MSSP clienti e i tag (`KEV`, `RCE`, `POC`, `ZERO-DAY`, `S1`, `INTERNET`) sono cliccabili e aprono `/alerts` o `/cves` pre-filtrati con chip attivi, `Azzera filtri` e URL condivisibili.
+- **Integrazione GLPI (CMDB & Ticketing) e Gestione API Key da GUI (`/admin`):**
+  - **Chiave NVD da GUI:** configurabile e cifrata a riposo in DB (priorità su `.env`, effetto immediato sul rate limiter `0,7 s` vs `6,5 s`) con verifica live verso **NVD API 2.0, CISA KEV e FIRST EPSS**.
+  - **GLPI multi-tenant (`apirest.php`):** sincronizzazione CMDB idempotente (`Computer`, `NetworkEquipment`, software installati), checklist di verifica live a 8 passaggi, apertura ticket manuale/automatica collegata all'asset e sincronizzazione stato chiusura ticket sull'alert.
 - **Chiavi API (`tic_...`) & Server MCP (`/mcp`):**
   - Chiavi salvate solo come hash **SHA-256**, vincolabili a un singolo cliente o a livello MSSP, con scadenza e revoca da `/admin`.
 
