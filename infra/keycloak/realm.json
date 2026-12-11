@@ -1,0 +1,110 @@
+{
+  "realm": "threatintel",
+  "enabled": true,
+  "displayName": "Threat Intel Correlator",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "accessTokenLifespan": 600,
+  "ssoSessionIdleTimeout": 28800,
+  "roles": {
+    "realm": [
+      {
+        "name": "admin",
+        "description": "Gestione completa: utenti, cancellazioni, impostazioni"
+      },
+      {
+        "name": "analyst",
+        "description": "Gestione alert e inventario (asset/software)"
+      },
+      {
+        "name": "viewer",
+        "description": "Sola lettura"
+      },
+      {
+        "name": "mssp_admin",
+        "description": "MSSP: gestione completa di tutti i clienti"
+      },
+      {
+        "name": "mssp_analyst",
+        "description": "MSSP: analisi e inventario su tutti i clienti"
+      },
+      {
+        "name": "client_viewer",
+        "description": "Cliente: sola lettura sui propri dati (gruppo = slug del cliente)"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "webui",
+      "name": "Threat Intel Web UI",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "${WEB_PUBLIC_URL}/*"
+      ],
+      "webOrigins": [
+        "${WEB_PUBLIC_URL}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${WEB_PUBLIC_URL}/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "roles-claim",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "multivalued": "true",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "tenants-claim",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "tenants",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "admin",
+      "email": "admin@example.invalid",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Platform",
+      "lastName": "Admin",
+      "realmRoles": [
+        "mssp_admin",
+        "admin",
+        "analyst",
+        "viewer"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${KC_APP_ADMIN_PASSWORD}",
+          "temporary": true
+        }
+      ]
+    }
+  ]
+}

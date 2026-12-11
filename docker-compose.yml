@@ -1,0 +1,279 @@
+# Threat Intel Correlator - stack completo.
+# Avvio:  ./scripts/gen-env.sh && docker compose --profile dev up -d --build
+# Nessun segreto e' scritto in questo file: tutto arriva da .env.
+
+x-svc: &svc
+  restart: unless-stopped
+  networks: [backend]
+  depends_on:
+    redis: { condition: service_started }
+
+x-auth-env: &auth-env
+  KEYCLOAK_ISSUER: ${KEYCLOAK_PUBLIC_URL:?}/realms/${KEYCLOAK_REALM:?}
+  KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/${KEYCLOAK_REALM}/protocol/openid-connect/certs
+  KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:?}
+  INTERNAL_API_KEY: ${INTERNAL_API_KEY:?}
+
+x-redis-env: &redis-env
+  REDIS_URL: redis://:${REDIS_PASSWORD:?}@redis:6379/0
+
+services:
+  # ------------------------------------------------------------------ IAM
+  keycloak-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [backend]
+    environment:
+      POSTGRES_DB: ${KEYCLOAK_DB_NAME:?}
+      POSTGRES_USER: ${KEYCLOAK_DB_USER:?}
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+    volumes: [keycloak_pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    restart: unless-stopped
+    networks: [backend]
+    # DEV: start-dev (HTTP). In produzione usare "start" con TLS e hostname reale.
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:?}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:?}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/${KEYCLOAK_DB_NAME}
+      KC_DB_USERNAME: ${KEYCLOAK_DB_USER}
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL}
+      KC_HTTP_ENABLED: "true"
+      # placeholder ${...} usati da infra/keycloak/realm.json
+      WEB_PUBLIC_URL: ${WEB_PUBLIC_URL}
+      KC_APP_ADMIN_PASSWORD: ${KC_APP_ADMIN_PASSWORD:?}
+    volumes:
+      - ./infra/keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
+    depends_on:
+      keycloak-db: { condition: service_healthy }
+    ports: ["8080:8080"]
+
+  # ------------------------------------------------------------ 3 database
+  cve-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [backend]
+    environment:
+      POSTGRES_DB: ${CVE_DB_NAME:?}
+      POSTGRES_USER: ${CVE_DB_USER:?}
+      POSTGRES_PASSWORD: ${CVE_DB_PASSWORD:?}
+    volumes: [cve_pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+
+  asset-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [backend]
+    environment:
+      POSTGRES_DB: ${ASSET_DB_NAME:?}
+      POSTGRES_USER: ${ASSET_DB_USER:?}
+      POSTGRES_PASSWORD: ${ASSET_DB_PASSWORD:?}
+    volumes: [asset_pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+
+  software-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [backend]
+    environment:
+      POSTGRES_DB: ${SOFTWARE_DB_NAME:?}
+      POSTGRES_USER: ${SOFTWARE_DB_USER:?}
+      POSTGRES_PASSWORD: ${SOFTWARE_DB_PASSWORD:?}
+    volumes: [software_pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks: [backend]
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --save '' --appendonly no"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+
+  # ----------------------------------------------------------- microservizi
+  ingestion-service:
+    <<: *svc
+    build: { context: ./services, args: { SERVICE: ingestion } }
+    environment:
+      <<: [*auth-env, *redis-env]
+      CVE_DB_HOST: cve-db
+      CVE_DB_NAME: ${CVE_DB_NAME}
+      CVE_DB_USER: ${CVE_DB_USER}
+      CVE_DB_PASSWORD: ${CVE_DB_PASSWORD}
+      NVD_API_KEY: ${NVD_API_KEY:-}
+      NVD_POLL_SECONDS: ${NVD_POLL_SECONDS:-60}
+      NVD_INITIAL_LOOKBACK_DAYS: ${NVD_INITIAL_LOOKBACK_DAYS:-7}
+      KEV_POLL_SECONDS: ${KEV_POLL_SECONDS:-900}
+      EPSS_REFRESH_HOURS: ${EPSS_REFRESH_HOURS:-24}
+      NVD_BACKFILL_KEV: ${NVD_BACKFILL_KEV:-true}
+      SOFTWARE_SERVICE_URL: http://software-service:8000
+      INVENTORY_RESYNC_HOURS: ${INVENTORY_RESYNC_HOURS:-24}
+      EUVD_POLL_SECONDS: ${EUVD_POLL_SECONDS:-1800}
+      EUVD_INITIAL_DAYS: ${EUVD_INITIAL_DAYS:-3}
+      OSV_POLL_SECONDS: ${OSV_POLL_SECONDS:-3600}
+      OSV_INVENTORY_SECONDS: ${OSV_INVENTORY_SECONDS:-21600}
+      FEED_POLL_SECONDS: ${FEED_POLL_SECONDS:-1800}
+      S1_MIN_EPSS: ${S1_MIN_EPSS:-0.3}
+      S1_MIN_DELTA: ${S1_MIN_DELTA:-0.15}
+      LLM_PROVIDER: ${LLM_PROVIDER:-none}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      AI_AUTO_ENABLED: ${AI_AUTO_ENABLED:-false}
+      AI_MAX_PER_DAY: ${AI_MAX_PER_DAY:-100}
+      AI_MAX_PER_USER_HOUR: ${AI_MAX_PER_USER_HOUR:-10}
+      QUALITY_EPSS_MIN: ${QUALITY_EPSS_MIN:-90}
+    depends_on:
+      cve-db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  asset-service:
+    <<: *svc
+    build: { context: ./services, args: { SERVICE: asset } }
+    environment:
+      <<: [*auth-env, *redis-env]
+      ASSET_DB_HOST: asset-db
+      ASSET_DB_NAME: ${ASSET_DB_NAME}
+      ASSET_DB_USER: ${ASSET_DB_USER}
+      ASSET_DB_PASSWORD: ${ASSET_DB_PASSWORD}
+    depends_on:
+      asset-db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  software-service:
+    <<: *svc
+    build: { context: ./services, args: { SERVICE: software } }
+    environment:
+      <<: [*auth-env, *redis-env]
+      SOFTWARE_DB_HOST: software-db
+      SOFTWARE_DB_NAME: ${SOFTWARE_DB_NAME}
+      SOFTWARE_DB_USER: ${SOFTWARE_DB_USER}
+      SOFTWARE_DB_PASSWORD: ${SOFTWARE_DB_PASSWORD}
+      ASSET_SERVICE_URL: http://asset-service:8000
+    depends_on:
+      software-db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  matching-engine:
+    <<: *svc
+    build: { context: ./services, args: { SERVICE: matching } }
+    environment:
+      <<: [*auth-env, *redis-env]
+      CVE_DB_HOST: cve-db
+      CVE_DB_NAME: ${CVE_DB_NAME}
+      CVE_DB_USER: ${CVE_DB_USER}
+      CVE_DB_PASSWORD: ${CVE_DB_PASSWORD}
+      ASSET_SERVICE_URL: http://asset-service:8000
+      SOFTWARE_SERVICE_URL: http://software-service:8000
+      SCORE_CRITICAL: ${SCORE_CRITICAL:-80}
+      SCORE_HIGH: ${SCORE_HIGH:-60}
+      SCORE_MEDIUM: ${SCORE_MEDIUM:-40}
+    depends_on:
+      cve-db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  notification-service:
+    <<: *svc
+    build: { context: ./services, args: { SERVICE: notification } }
+    environment:
+      <<: [*auth-env, *redis-env]
+      CVE_DB_HOST: cve-db
+      CVE_DB_NAME: ${CVE_DB_NAME}
+      CVE_DB_USER: ${CVE_DB_USER}
+      CVE_DB_PASSWORD: ${CVE_DB_PASSWORD}
+      NOTIFY_MIN_SCORE: ${NOTIFY_MIN_SCORE:-60}
+      NOTIFY_EXTRA_RECIPIENTS: ${NOTIFY_EXTRA_RECIPIENTS:-}
+      SETTINGS_SECRET: ${SETTINGS_SECRET:?}
+      REPORT_TZ: ${REPORT_TZ:-Europe/Rome}
+      DIGEST_WINDOW_SECONDS: ${DIGEST_WINDOW_SECONDS:-300}
+      DIGEST_URGENT_WINDOW_SECONDS: ${DIGEST_URGENT_WINDOW_SECONDS:-30}
+      DIGEST_DETAIL_TOP: ${DIGEST_DETAIL_TOP:-3}
+      SMTP_HOST: ${SMTP_HOST:?}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      SMTP_FROM: ${SMTP_FROM:?}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-5}
+      DASHBOARD_BASE_URL: ${WEB_PUBLIC_URL}
+    depends_on:
+      cve-db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  mcp-server:
+    <<: *svc
+    build: { context: ./services, args: { SERVICE: mcp } }
+    environment:
+      <<: [*auth-env, *redis-env]
+      CVE_DB_HOST: cve-db
+      CVE_DB_NAME: ${CVE_DB_NAME}
+      CVE_DB_USER: ${CVE_DB_USER}
+      CVE_DB_PASSWORD: ${CVE_DB_PASSWORD}
+      INGESTION_URL: http://ingestion-service:8000
+      MATCHING_URL: http://matching-engine:8000
+      MCP_ALLOWED_ORIGINS: ${MCP_ALLOWED_ORIGINS:-}
+      MCP_RATE_PER_MINUTE: ${MCP_RATE_PER_MINUTE:-120}
+    depends_on:
+      cve-db: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  api-gateway:
+    <<: *svc
+    build: { context: ./services, args: { SERVICE: gateway } }
+    environment:
+      <<: [*auth-env, *redis-env]
+      CORS_ORIGIN: ${WEB_PUBLIC_URL}
+      INGESTION_URL: http://ingestion-service:8000
+      ASSET_SERVICE_URL: http://asset-service:8000
+      SOFTWARE_SERVICE_URL: http://software-service:8000
+      MATCHING_URL: http://matching-engine:8000
+      NOTIFICATION_URL: http://notification-service:8000
+      MCP_URL: http://mcp-server:8000
+    ports: ["8000:8000"]
+
+  web-ui:
+    restart: unless-stopped
+    networks: [backend]
+    build: { context: ./web }
+    environment:
+      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID}
+      API_PUBLIC_URL: ${API_PUBLIC_URL}
+    ports: ["3000:3000"]
+
+  # SMTP di test: UI su http://localhost:8025 (solo con --profile dev)
+  mailhog:
+    profiles: [dev]
+    image: mailhog/mailhog:v1.0.1
+    restart: unless-stopped
+    networks: [backend]
+    ports: ["8025:8025"]
+
+networks:
+  backend:
+
+volumes:
+  keycloak_pg:
+  cve_pg:
+  asset_pg:
+  software_pg:

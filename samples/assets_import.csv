@@ -1,0 +1,5 @@
+asset_id,hostname,ip_address,asset_type,environment,network_zone,internet_exposed,business_criticality,data_classification,owner_team,asset_owner,owner_email,os_name,os_version,notes
+AST-001,fw-edge-01.corp.local,203.0.113.10,firewall,production,DMZ,true,critical,restricted,NetSec,Marco Bianchi,netsec@azienda.it,PAN-OS,11.1.2,Perimeter Firewall HQ
+AST-002,web-portal-prod,10.20.1.15,server,production,DMZ,true,high,confidential,WebOps,Giulia Verdi,webops@azienda.it,Ubuntu,22.04.4,Portale clienti pubblico
+AST-003,db-erp-01.corp.local,10.30.5.40,database,production,INTERNAL,false,critical,restricted,DBA-Team,Luca Neri,dba@azienda.it,RHEL,9.3,Database gestionale ERP
+AST-004,dev-app-02.corp.local,10.99.2.11,server,development,INTERNAL,false,low,internal,DevTeam,Sara Gialli,dev@azienda.it,Debian,12.5,Ambiente test interno

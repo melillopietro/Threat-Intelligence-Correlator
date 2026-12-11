@@ -1,0 +1,23 @@
+{
+  "name": "threat-intel-web",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000"
+  },
+  "dependencies": {
+    "@carbon/react": "^1.70.0",
+    "keycloak-js": "^26.0.0",
+    "next": "^14.2.0",
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0",
+    "@carbon/icons-react": "^11.50.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/react": "^18.3.0",
+    "sass": "^1.80.0",
+    "typescript": "^5.5.0"
+  }
+}

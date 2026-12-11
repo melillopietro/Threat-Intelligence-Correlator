@@ -1,0 +1,6 @@
+software_id,asset_id,vendor,product,version,cpe_23,component_type,install_path,is_active
+SW-001,AST-001,paloaltonetworks,pan-os,11.1.2,cpe:2.3:o:paloaltonetworks:pan-os:11.1.2:*:*:*:*:*:*:*,firmware,/boot,true
+SW-002,AST-002,nginx,nginx,1.24.0,cpe:2.3:a:f5:nginx:1.24.0:*:*:*:*:*:*:*,application,/usr/sbin/nginx,true
+SW-003,AST-002,openssl,openssl,3.0.11,cpe:2.3:a:openssl:openssl:3.0.11:*:*:*:*:*:*:*,library,/usr/lib/libssl.so,true
+SW-004,AST-003,postgresql,postgresql,15.4,cpe:2.3:a:postgresql:postgresql:15.4:*:*:*:*:*:*:*,database,/usr/pgsql-15,true
+SW-005,AST-004,apache,log4j,2.14.1,,library,/opt/app/lib/log4j-core.jar,true
