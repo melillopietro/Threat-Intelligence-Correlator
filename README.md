@@ -43,3 +43,9 @@ Poi: **Asset → Importa CSV** (`samples/assets_import.csv`), **Software → Imp
 `services/matching/tests` (matching CPE/versioni, scoring) e `services/ingestion/tests` (parser NVD, labeling): `pytest`.
 
 Dettagli di formula, soglie, matching e roadmap: [docs/SPEC.md](docs/SPEC.md).
+
+## Licenza
+
+Copyright (C) 2026 Pietro Melillo.  
+Questo progetto è distribuito sotto licenza **GNU Affero General Public License v3.0 (AGPL-3.0)** — vedi il file [LICENSE](LICENSE) per i dettagli.
+
