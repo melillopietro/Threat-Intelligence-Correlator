@@ -32,7 +32,7 @@ export default function Collectors() {
   const [all, setAll] = useState(60);
   const setAllEvery = async () => { try { await Promise.all(list.map((c) => api(`/api/collectors/${c.id}`, { method: 'PATCH', body: { interval_seconds: all } }))); setMsg({ kind: 'success', title: 'Intervallo aggiornato per tutte le fonti', subtitle: `ogni ${every(all)}` }); load(); } catch (e: any) { setMsg({ kind: 'error', title: 'Non applicato', subtitle: e.message }); } };
   const EverySel = ({ v, onChange, id }: { v: number; onChange: (n: number) => void; id: string }) => (
-    <select id={id} aria-label="Intervallo" className="tenant-select" style={{ height: '1.75rem', marginRight: 0, fontSize: 12 }} value={v} onChange={(e) => onChange(Number(e.target.value))}>
+    <select id={id} aria-label="Intervallo" className="tenant-select" style={{ height: '1.75rem', marginRight: 0, fontSize: 12, width: 88, paddingLeft: '.5rem' }} value={v} onChange={(e) => onChange(Number(e.target.value))}>
       {(PRESETS.includes(v) ? PRESETS : [...PRESETS, v].sort((a, b) => a - b)).map((n) => <option key={n} value={n}>{every(n)}</option>)}
     </select>);
   const toggle = async (c: any) => { try { await api(`/api/collectors/${c.id}`, { method: 'PATCH', body: { enabled: !c.enabled } }); load(); } catch (e: any) { setMsg({ kind: 'error', title: 'Errore', subtitle: e.message }); } };
@@ -54,16 +54,16 @@ export default function Collectors() {
         <Button size="sm" kind="tertiary" onClick={setAllEvery}>Applica a tutte</Button>
         <span style={{ color: '#8d8d8d' }}>(minimo 30 s)</span></div>}
       <SimpleTable rows={list} empty="Nessun collector" cols={[
-        { key: 'label', label: 'Fonte', render: (c: any) => <span className="wrap" style={{ minWidth: 200, display: 'inline-block' }}><b>{c.label}</b><br /><span style={{ fontSize: 11, color: '#8d8d8d' }}>{c.license}</span>{c.license_info && <> <a href="/fonti" className="pill outline" style={{ ['--c' as any]: c.license_info.status === 'verified' ? '#42be65' : c.license_info.status === 'restricted' ? '#fa4d56' : '#f1c21b', fontSize: 10 }}>licenza {c.license_info.status_label}</a></>}</span> },
+        { key: 'label', label: 'Fonte', render: (c: any) => <div style={{ maxWidth: 250, whiteSpace: 'normal' }} title={c.license}><b>{c.label}</b>{c.license_info && <div><a href="/fonti" className="pill outline" style={{ ['--c' as any]: c.license_info.status === 'verified' ? '#42be65' : c.license_info.status === 'restricted' ? '#fa4d56' : '#f1c21b', fontSize: 10, marginTop: 2 }}>licenza {c.license_info.status_label}</a></div>}</div> },
         { key: 'status', label: 'Stato', render: (c: any) => { const [t, col] = statusOf(c); return <span className="pill outline" style={{ ['--c' as any]: col }}>{t.toUpperCase()}</span>; } },
-        { key: 'last', label: 'Ultima esecuzione', render: (c: any) => c.last ? <span style={{ fontSize: 12 }}>{ago(c.last.finished_at)} · {c.last.items} el. · {c.last.trigger === 'manual' ? 'manuale' : 'auto'}</span> : '—' },
+        { key: 'last', label: 'Ultima esecuzione', render: (c: any) => c.last ? <span style={{ fontSize: 12, display: 'inline-block', maxWidth: 150, whiteSpace: 'normal' }}>{ago(c.last.finished_at)} · {c.last.items} el. · {c.last.trigger === 'manual' ? 'manuale' : 'auto'}</span> : '—' },
         { key: 'next', label: 'Prossima', render: (c: any) => <span style={{ fontSize: 12 }}>{c.enabled ? ago(c.next_run_at) : '—'} </span> },
         { key: 'every', label: 'Intervallo', render: (c: any) => can('admin') ? <EverySel id={`int-${c.id}`} v={c.interval_seconds} onChange={(n) => setEvery(c, n)} /> : <span style={{ fontSize: 12 }}>ogni {every(c.interval_seconds)}</span> },
         { key: 'errors', label: 'Errori 24h', render: (c: any) => <span style={{ color: c.enabled && c.errors_24h ? '#fa4d56' : '#8d8d8d' }}>{c.enabled ? c.errors_24h : '—'}</span> },
-        { key: 'err', label: 'Ultimo errore', render: (c: any) => <span className="wrap" style={{ fontSize: 12, color: '#fa4d56', display: 'inline-block', maxWidth: 220, whiteSpace: 'normal', wordBreak: 'break-word' }}>{c.enabled && c.last?.status === 'error' ? c.last.error_message : ''}</span> },
+        { key: 'err', label: 'Ultimo errore', render: (c: any) => <span className="wrap" style={{ fontSize: 12, color: '#fa4d56', maxWidth: 190, whiteSpace: 'normal', wordBreak: 'break-word', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }} title={c.last?.error_message || ''}>{c.enabled && c.last?.status === 'error' ? c.last.error_message : ''}</span> },
         { key: 'a', label: '', sticky: true, render: (c: any) => (
-          <div style={{ display: 'flex', gap: 2 }}>
-            {can('admin') && <Button size="sm" kind="ghost" disabled={!c.enabled || c.running} onClick={() => run(c)}>Esegui sync ora</Button>}
+          <div className="act-tight" style={{ display: 'flex', gap: 0 }}>
+            {can('admin') && <Button size="sm" kind="ghost" disabled={!c.enabled || c.running} onClick={() => run(c)}>Sync ora</Button>}
             <Button size="sm" kind="ghost" onClick={() => history(c)}>Storico</Button>
             {can('admin') && <Button size="sm" kind="ghost" onClick={() => toggle(c)}>{c.enabled ? 'Disabilita' : 'Abilita'}</Button>}
           </div>) },
