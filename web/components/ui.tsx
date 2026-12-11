@@ -14,9 +14,28 @@ export const ScoreBadge = ({ n }: { n: number }) => <span className="score" styl
 export const CvssBadge = ({ n }: { n?: number | null }) => (n == null ? <span style={{ color: '#6f6f6f' }}>—</span> : <span className="score sm" style={{ ['--c' as any]: scoreColor(n * 10) }}>{n.toFixed(1)}</span>);
 
 const LBL: Record<string, string> = { RCE: '#fa4d56', 'ZERO-DAY': '#ee5396', POC: '#a56eff', KEV: '#f4f4f4' };
-export const Labels = ({ labels = [], kev }: { labels?: string[]; kev?: boolean }) => (
-  <span className="wrap labels">{[...(kev ? ['KEV'] : []), ...labels].map((l) => <span key={l} className="pill outline" style={{ ['--c' as any]: LBL[l] || '#8d8d8d' }}>{l}</span>)}</span>
+/** Etichette (KEV, RCE, POC, ZERO-DAY). Con `onPick` diventano pulsanti che applicano il filtro senza aprire la riga. */
+export const Labels = ({ labels = [], kev, onPick }: { labels?: string[]; kev?: boolean; onPick?: (l: string) => void }) => (
+  <span className="wrap labels">{[...(kev ? ['KEV'] : []), ...labels].map((l) => onPick
+    ? <button key={l} type="button" className="pill outline clickable" title={`Filtra: ${l}`} style={{ ['--c' as any]: LBL[l] || '#8d8d8d' }} onClick={(e) => { e.stopPropagation(); onPick(l); }}>{l}</button>
+    : <span key={l} className="pill outline" style={{ ['--c' as any]: LBL[l] || '#8d8d8d' }}>{l}</span>)}</span>
 );
+
+/** Pillola cliccabile (INTERNET, S1, vendor…): applica un filtro senza aprire la riga. */
+export const PillButton = ({ children, color = '#8d8d8d', title, onClick }: { children: React.ReactNode; color?: string; title?: string; onClick: () => void }) => (
+  <button type="button" className="pill clickable" title={title} style={{ ['--c' as any]: color }} onClick={(e) => { e.stopPropagation(); onClick(); }}>{children}</button>
+);
+
+/** Chip dei filtri attivi, rimovibili uno a uno, con "Azzera filtri". */
+export function FilterChips({ chips, onRemove, onReset }: { chips: { key: string; label: string }[]; onRemove: (k: string) => void; onReset: () => void }) {
+  if (!chips.length) return null;
+  return (
+    <div className="filter-chips" aria-label="Filtri attivi">
+      {chips.map((c) => <span className="fchip" key={c.key}>{c.label}<button type="button" aria-label={`Rimuovi filtro ${c.label}`} onClick={() => onRemove(c.key)}>×</button></span>)}
+      <button type="button" className="fchip-reset" onClick={onReset}>Azzera filtri</button>
+    </div>
+  );
+}
 
 export type Col<T> = { key: string; label: string; sortKey?: string; sticky?: boolean; render?: (r: T) => React.ReactNode };
 export type Sort = { key: string; dir: 'asc' | 'desc' };
@@ -81,7 +100,7 @@ export function VendorSelect({ path, value, onChange, id = 'vendor' }: { path: s
 
 
 /** Ciambella SVG: segmenti [{label, value, color}], totale al centro. */
-export function Donut({ data, size = 170, label = 'alert' }: { data: { label: string; value: number; color: string }[]; size?: number; label?: string }) {
+export function Donut({ data, size = 170, label = 'alert', onPick }: { data: { label: string; value: number; color: string; key?: string }[]; size?: number; label?: string; onPick?: (key: string) => void }) {
   const total = data.reduce((a, d) => a + d.value, 0), r = 52, C = 2 * Math.PI * r;
   let acc = 0;
   return (
@@ -90,13 +109,15 @@ export function Donut({ data, size = 170, label = 'alert' }: { data: { label: st
         <circle cx="70" cy="70" r={r} fill="none" stroke="#262626" strokeWidth="16" />
         {total > 0 && data.filter((d) => d.value > 0).map((d) => {
           const len = (d.value / total) * C, el = <circle key={d.label} cx="70" cy="70" r={r} fill="none" stroke={d.color} strokeWidth="16"
-            strokeDasharray={`${Math.max(len - 1.5, 0)} ${C}`} strokeDashoffset={-acc} transform="rotate(-90 70 70)"><title>{`${d.label}: ${d.value}`}</title></circle>;
+            strokeDasharray={`${Math.max(len - 1.5, 0)} ${C}`} strokeDashoffset={-acc} transform="rotate(-90 70 70)"
+            className={onPick ? 'slice-link' : undefined} onClick={onPick ? () => onPick(d.key || d.label) : undefined}><title>{`${d.label}: ${d.value}${onPick ? ' — clic per vedere gli alert' : ''}`}</title></circle>;
           acc += len; return el;
         })}
         <text x="70" y="68" textAnchor="middle" fill="#f4f4f4" fontSize="26" fontWeight="300">{total}</text>
         <text x="70" y="86" textAnchor="middle" fill="#8d8d8d" fontSize="9" letterSpacing="1">{label.toUpperCase()}</text>
       </svg>
-      <ul className="legend">{data.map((d) => <li key={d.label}><i style={{ background: d.color }} />{d.label}<b>{d.value}</b></li>)}</ul>
+      <ul className="legend">{data.map((d) => <li key={d.label} className={onPick ? 'legend-link' : undefined} role={onPick ? 'link' : undefined} tabIndex={onPick ? 0 : undefined}
+        onClick={onPick ? () => onPick(d.key || d.label) : undefined} onKeyDown={onPick ? (e) => { if (e.key === 'Enter') onPick(d.key || d.label); } : undefined}><i style={{ background: d.color }} />{d.label}<b>{d.value}</b></li>)}</ul>
     </div>
   );
 }
@@ -120,10 +141,11 @@ export function AreaChart({ points, color = '#4589ff' }: { points: { day: string
 }
 
 /** Barre orizzontali con etichetta e valore. */
-export function BarList({ rows, color = '#4589ff' }: { rows: { label: string; value: number }[]; color?: string }) {
+export function BarList({ rows, color = '#4589ff', onPick }: { rows: { label: string; value: number }[]; color?: string; onPick?: (label: string) => void }) {
   const max = Math.max(1, ...rows.map((r) => r.value));
   return <div>{rows.map((r) => (
-    <div className="bar-row" key={r.label}><span className="name" title={r.label}>{r.label}</span>
+    <div className={`bar-row${onPick ? ' bar-link' : ''}`} key={r.label} role={onPick ? 'link' : undefined} tabIndex={onPick ? 0 : undefined} title={onPick ? `Mostra gli alert di ${r.label}` : undefined}
+      onClick={onPick ? () => onPick(r.label) : undefined} onKeyDown={onPick ? (e) => { if (e.key === 'Enter') onPick(r.label); } : undefined}><span className="name" title={r.label}>{r.label}</span>
       <span className="track"><div className="fill" style={{ width: `${(r.value / max) * 100}%`, background: color }} /></span><b>{r.value}</b></div>))}</div>;
 }
 

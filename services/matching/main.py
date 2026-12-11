@@ -233,15 +233,22 @@ SORTS = {"score": "a.score", "severity": "a.score", "cve_id": "a.cve_id", "hostn
          "product": "a.context->'software'->>'product'", "status": "a.status", "sla": "a.resolve_due", "resolve_due": "a.resolve_due", "first_seen": "a.first_seen", "last_seen": "a.last_seen"}
 
 
-def alert_filters(vendor, status, severity, asset_id, q, sla_f=None) -> tuple[str, list]:
+def alert_filters(vendor, status, severity, asset_id, q, sla_f=None, kev=None, internet_exposed=None, label=None) -> tuple[str, list]:
     where, args = ["true"], []
     def add(c, v): args.append(v); where.append(c.replace("?", f"${len(args)}"))
     if vendor: add("lower(a.context->'software'->>'vendor') = ?", vendor.lower())
-    if status: add("a.status = ?", status)
+    if status == "active": where.append("a.status IN ('open','acknowledged')")      # aperti + in carico: e' la base di sla_breached / sla_at_risk
+    elif status: add("a.status = ?", status)
     if severity: add("a.severity = ?", severity.upper())
     if asset_id: add("a.asset_id = ?", asset_id)
     if sla_f in ("ok", "at_risk", "breached", "met", "missed"): add("(" + SLA_EXPR + ") = ?", sla_f)
     if q: add("(a.cve_id ILIKE ? OR a.context->'asset'->>'hostname' ILIKE ? OR a.context->'software'->>'product' ILIKE ?)", f"%{q}%")
+    # stesse definizioni dei contatori della dashboard: kev_open = flags.kev, asset esposti = context.asset.internet_exposed
+    if kev is not None: where.append("coalesce((a.flags->>'kev')::boolean, false) = " + ("true" if kev else "false"))
+    if internet_exposed is not None: where.append("coalesce((a.context->'asset'->>'internet_exposed')::boolean, false) = " + ("true" if internet_exposed else "false"))
+    if label:
+        if label.upper() not in ("RCE", "ZERO-DAY", "POC"): raise HTTPException(422, "label non valida (RCE, ZERO-DAY, POC)")
+        add("? = ANY(a.labels)", label.upper())
     return " AND ".join(where), args
 
 
@@ -252,19 +259,21 @@ def order_by(sort: str | None, dir: str | None) -> str:
 
 @app.get("/alerts")
 async def list_alerts(vendor: str | None = None, status: str | None = None, severity: str | None = None, asset_id: str | None = None,
-                      q: str | None = None, sla: str | None = None, sort: str | None = None, dir: str | None = None,
+                      q: str | None = None, sla: str | None = None, kev: bool | None = None, internet_exposed: bool | None = None, label: str | None = None,
+                      sort: str | None = None, dir: str | None = None,
                       limit: int = Query(50, le=200), offset: int = 0, _=Depends(require("viewer"))):
-    w, args = alert_filters(vendor, status, severity, asset_id, q, sla)
+    w, args = alert_filters(vendor, status, severity, asset_id, q, sla, kev, internet_exposed, label)
     rows = await S["pool"].fetch(f"SELECT {ALERT_COLS} FROM alerts a WHERE {w} ORDER BY {order_by(sort, dir)} LIMIT {limit} OFFSET {offset}", *args)
     return {"items": [dict(r) for r in rows], "total": await S["pool"].fetchval(f"SELECT count(*) FROM alerts a WHERE {w}", *args)}
 
 
 @app.get("/alerts/export")
 async def export_alerts(format: str = "csv", vendor: str | None = None, status: str | None = None, severity: str | None = None,
-                        asset_id: str | None = None, q: str | None = None, sla: str | None = None, sort: str | None = None, dir: str | None = None,
+                        asset_id: str | None = None, q: str | None = None, sla: str | None = None, kev: bool | None = None,
+                        internet_exposed: bool | None = None, label: str | None = None, sort: str | None = None, dir: str | None = None,
                         _=Depends(require("viewer"))):
     """Export con gli stessi filtri e ordinamento della lista (max 20.000 righe). CSV in italiano, JSON con i valori delle API."""
-    w, args = alert_filters(vendor, status, severity, asset_id, q, sla)
+    w, args = alert_filters(vendor, status, severity, asset_id, q, sla, kev, internet_exposed, label)
     rows = [dict(r) for r in await S["pool"].fetch(
         "SELECT a.id, a.cve_id, a.severity, a.score, a.status, a.labels, a.flags, a.fixed_version, a.confidence, a.first_seen, a.last_seen, a.resolved_at, a.ack_due, a.resolve_due, " + SLA_EXPR + " AS sla_status, a.context, "
         f"c.epss, c.cvss_score FROM alerts a JOIN cves c USING (cve_id) WHERE {w} ORDER BY {order_by(sort, dir)} LIMIT 20000", *args)]
@@ -323,11 +332,12 @@ async def summary(_=Depends(require("viewer"))):
     trend = await p.fetch("SELECT to_char(d, 'MM-DD') AS day, count(a.id) AS n FROM generate_series(now()::date-13, now()::date, '1 day') d "
                           "LEFT JOIN alerts a ON a.first_seen::date = d::date GROUP BY d ORDER BY d")
     kev = await p.fetchval("SELECT count(*) FROM alerts WHERE status='open' AND (flags->>'kev')::boolean")
+    exposed_alerts = await p.fetchval("SELECT count(*) FROM alerts WHERE status='open' AND (context->'asset'->>'internet_exposed')::boolean")
     exposed = await p.fetchval("SELECT count(DISTINCT (tenant_id, asset_id)) FROM alerts WHERE status='open' AND (context->'asset'->>'internet_exposed')::boolean")
     top_alerts = await p.fetch(f"SELECT {ALERT_COLS} FROM alerts a WHERE a.status='open' ORDER BY a.score DESC LIMIT 8")
     ack = await p.fetchval("SELECT count(*) FROM alerts WHERE status='acknowledged'")
     slac = await p.fetchrow("SELECT count(*) FILTER (WHERE sla = 'breached') AS breached, count(*) FILTER (WHERE sla = 'at_risk') AS at_risk FROM (SELECT " + SLA_EXPR + " AS sla FROM alerts a WHERE a.status IN ('open','acknowledged')) x")
-    return {"by_severity": sev, "open_total": sum(sev.values()), "acknowledged": ack, "sla_breached": slac["breached"], "sla_at_risk": slac["at_risk"], "kev_open": kev, "exposed_assets_at_risk": exposed,
+    return {"by_severity": sev, "open_total": sum(sev.values()), "acknowledged": ack, "sla_breached": slac["breached"], "sla_at_risk": slac["at_risk"], "kev_open": kev, "exposed_assets_at_risk": exposed, "exposed_alerts": exposed_alerts,
             "top_assets": [dict(r) for r in top], "trend": [dict(r) for r in trend], "top_alerts": [dict(r) for r in top_alerts]}
 
 

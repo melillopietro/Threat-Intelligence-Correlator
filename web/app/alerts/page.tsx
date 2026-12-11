@@ -1,41 +1,63 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { Button, InlineNotification, Modal, Select, SelectItem, Search, TextArea, Tag } from '@carbon/react';
 import { api } from '@/lib/api';
 import { useLive } from '@/lib/live';
+import { useDraft, useUrlFilters } from '@/lib/filters';
 import { useAuth } from '@/lib/auth';
 import { useTenant } from '@/lib/tenant';
-import { ExportBar, Labels, Pager, ScoreBadge, SevTag, SimpleTable, SEV_LEVELS, Sort, SLA_OPTIONS, SlaPill, StatusPill, VendorSelect, alertStatusOptions, fmt, nextSort, sevLabel } from '@/components/ui';
+import { ExportBar, FilterChips, Labels, Pager, PillButton, ScoreBadge, SevTag, SimpleTable, SEV_LEVELS, Sort, SLA_OPTIONS, SlaPill, StatusPill, VendorSelect, alertStatusOptions, fmt, nextSort, sevLabel } from '@/components/ui';
 import { CveLink, useCve } from '@/components/CveDetail';
 
 const LIMIT = 25;
-export default function Alerts() {
+const STATUS_LABEL: Record<string, string> = { all: 'tutti', active: 'aperti + in carico', open: 'aperto', acknowledged: 'in carico', resolved: 'risolto', false_positive: 'falso positivo' };
+export default function Alerts() { return <Suspense fallback={null}><AlertsInner /></Suspense>; }
+
+function AlertsInner() {
   const { can } = useAuth();
   const { isAll, tenants } = useTenant();
   const openCve = useCve();
-  const [q, setQ] = useState(() => (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('cve') || new URLSearchParams(window.location.search).get('q') || '' : '')); const [status, setStatus] = useState('open'); const [sev, setSev] = useState('');
-  const [sort, setSort] = useState<Sort>({ key: 'score', dir: 'desc' });
-  const [slaF, setSlaF] = useState(() => (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('sla') || '' : ''));
-  const [vendor, setVendor] = useState(''); const [rep, setRep] = useState<any>(null);
-  const [off, setOff] = useState(0); const [data, setData] = useState<any>({ items: [], total: 0 });
+  const f = useUrlFilters({ status: 'open', sort: 'score', dir: 'desc' });
+  const status = f.get('status'), sev = f.get('severity'), vendor = f.get('vendor'), slaF = f.get('sla'), kev = f.get('kev'), net = f.get('internet_exposed'), label = f.get('label');
+  const qUrl = f.raw('q') || f.raw('cve');
+  const sort: Sort = { key: f.get('sort'), dir: f.get('dir') as 'asc' | 'desc' };
+  const [off, setOff] = useState(0);
+  const upd = (patch: Record<string, string | null>) => { setOff(0); f.set(patch); };
+  const [qIn, setQIn] = useDraft(qUrl, (v) => upd({ q: v, cve: null }));
+  const [rep, setRep] = useState<any>(null); const [data, setData] = useState<any>({ items: [], total: 0 });
   const [sel, setSel] = useState<any>(null); const [note, setNote] = useState(''); const [err, setErr] = useState('');
+  const openId = f.raw('open');
 
   const filters = useCallback(() => {
     const p = new URLSearchParams({ sort: sort.key, dir: sort.dir });
-    if (q) p.set('q', q); if (status) p.set('status', status); if (sev) p.set('severity', sev); if (vendor) p.set('vendor', vendor); if (slaF) p.set('sla', slaF);
+    if (qUrl) p.set('q', qUrl); if (status && status !== 'all') p.set('status', status); if (sev) p.set('severity', sev); if (vendor) p.set('vendor', vendor); if (slaF) p.set('sla', slaF);
+    if (kev) p.set('kev', kev); if (net) p.set('internet_exposed', net); if (label) p.set('label', label);
     return p;
-  }, [q, status, sev, vendor, slaF, sort]);
+  }, [qUrl, status, sev, vendor, slaF, kev, net, label, sort.key, sort.dir]);
   const load = useCallback(async () => {
     const p = filters(); p.set('limit', String(LIMIT)); p.set('offset', String(off));
     try { setData(await api('/api/alerts?' + p)); } catch (e: any) { setErr(e.message); }
   }, [filters, off]);
   useEffect(() => { load(); }, [load]);
   useLive(load);
+  // deep-link al dettaglio (?open=<id alert>), usato dalla dashboard
+  useEffect(() => { if (openId) { setRep(null); setNote(''); api('/api/alerts/' + openId).then(setSel).catch((e) => setErr(e.message)); } }, [openId]);
+  const close = () => { setSel(null); if (openId) f.set({ open: null }); };
+
+  const chips = [
+    status !== 'open' && { key: 'status', label: `Stato: ${STATUS_LABEL[status] || status}` },
+    sev && { key: 'severity', label: `Severità: ${sevLabel(sev)}` }, vendor && { key: 'vendor', label: `Vendor: ${vendor}` },
+    slaF && { key: 'sla', label: `SLA: ${(SLA_OPTIONS.find(([v]) => v === slaF) || [slaF, slaF])[1].toLowerCase()}` },
+    kev === 'true' && { key: 'kev', label: 'Solo CISA KEV' }, net === 'true' && { key: 'internet_exposed', label: 'Solo asset su Internet' },
+    label && { key: 'label', label: `Label: ${label}` }, qUrl && { key: 'q', label: `Ricerca: ${qUrl}` },
+  ].filter(Boolean) as { key: string; label: string }[];
+  const removeChip = (k: string) => upd(k === 'q' ? { q: null, cve: null } : { [k]: null });
+  const pickLabel = (l: string) => upd(l === 'KEV' ? { kev: 'true' } : { label: l });
 
   const open = async (r: any) => { setRep(null); setSel(await api('/api/alerts/' + r.id)); setNote(''); };
   const showReport = async () => setRep(await api('/api/notifications/report/' + sel.id));
   const act = async (s: string) => {
-    try { await api('/api/alerts/' + sel.id, { method: 'PATCH', body: { status: s, note: note || undefined } }); setSel(null); load(); }
+    try { await api('/api/alerts/' + sel.id, { method: 'PATCH', body: { status: s, note: note || undefined } }); close(); load(); }
     catch (e: any) { setErr(e.message); }
   };
   const bd = sel?.breakdown || {};
@@ -45,38 +67,48 @@ export default function Alerts() {
       <div className="page-sub">Match tra CVE e software installato, con score contestuale all'asset.</div>
       {err && <InlineNotification kind="error" title="Errore" subtitle={err} onCloseButtonClick={() => setErr('')} />}
       <div className="toolbar">
-        <Search size="md" labelText="Cerca" placeholder="CVE, host, prodotto" value={q} onChange={(e: any) => { setQ(e.target.value); setOff(0); }} />
-        <VendorSelect path="/api/alerts/facets/vendors" value={vendor} onChange={(v) => { setVendor(v); setOff(0); }} />
-        <Select id="st" labelText="Stato" value={status} onChange={(e: any) => { setStatus(e.target.value); setOff(0); }}>
-          <SelectItem value="" text="Tutti" />{alertStatusOptions().map((o) => <SelectItem key={o.value} value={o.value} text={o.label} />)}
+        <Search size="md" labelText="Cerca" placeholder="CVE, host, prodotto" value={qIn} onChange={(e: any) => setQIn(e.target.value)} />
+        <VendorSelect path="/api/alerts/facets/vendors" value={vendor} onChange={(v) => upd({ vendor: v })} />
+        <Select id="st" labelText="Stato" value={status} onChange={(e: any) => upd({ status: e.target.value })}>
+          <SelectItem value="all" text="Tutti" /><SelectItem value="active" text="Aperti + in carico" />{alertStatusOptions().map((o) => <SelectItem key={o.value} value={o.value} text={o.label} />)}
         </Select>
-        <Select id="sla" labelText="SLA" value={slaF} onChange={(e: any) => { setSlaF(e.target.value); setOff(0); }}>
+        <Select id="sla" labelText="SLA" value={slaF} onChange={(e: any) => upd({ sla: e.target.value })}>
           <SelectItem value="" text="Tutti" />{SLA_OPTIONS.map(([v, t]) => <SelectItem key={v} value={v} text={t} />)}
         </Select>
-        <Select id="sv" labelText="Severità" value={sev} onChange={(e: any) => { setSev(e.target.value); setOff(0); }}>
+        <Select id="sv" labelText="Severità" value={sev} onChange={(e: any) => upd({ severity: e.target.value })}>
           <SelectItem value="" text="Tutte" />{[...SEV_LEVELS].reverse().map((s) => <SelectItem key={s} value={s} text={sevLabel(s)} />)}
         </Select>
+        <Select id="kv" labelText="CISA KEV" value={kev} onChange={(e: any) => upd({ kev: e.target.value })}>
+          <SelectItem value="" text="Tutti" /><SelectItem value="true" text="Solo KEV" />
+        </Select>
+        <Select id="ex" labelText="Esposizione" value={net} onChange={(e: any) => upd({ internet_exposed: e.target.value })}>
+          <SelectItem value="" text="Tutti" /><SelectItem value="true" text="Solo Internet" />
+        </Select>
+        <Select id="lb" labelText="Label" value={label} onChange={(e: any) => upd({ label: e.target.value })}>
+          <SelectItem value="" text="Tutte" />{['RCE', 'ZERO-DAY', 'POC'].map((l) => <SelectItem key={l} value={l} text={l} />)}
+        </Select>
       </div>
+      <FilterChips chips={chips} onRemove={removeChip} onReset={() => { setOff(0); f.reset(); }} />
       <div className="toolbar" style={{ justifyContent: 'space-between', marginBottom: 8 }}><span style={{ color: '#a8a8a8', fontSize: 13 }}>{data.total} alert</span><ExportBar path="/api/alerts/export" params={filters()} name="alert" /></div>
-      <SimpleTable rows={data.items} onRow={open} sort={sort} onSort={(k) => { setSort(nextSort(sort, k, ['cve_id', 'hostname', 'product', 'status'].includes(k) ? 'asc' : 'desc')); setOff(0); }}
+      <SimpleTable rows={data.items} onRow={open} sort={sort} onSort={(k) => { const n = nextSort(sort, k, ['cve_id', 'hostname', 'product', 'status'].includes(k) ? 'asc' : 'desc'); upd({ sort: n.key, dir: n.dir }); }}
         cols={[
           ...(isAll ? [{ key: 'tenant_id', label: 'Cliente', render: (r: any) => <span className="wrap" style={{ fontSize: 12 }}>{tenants.find((t) => t.slug === r.tenant_id)?.name || r.tenant_id}</span> }] : []),
           { key: 'score', sortKey: 'score', label: 'Score', render: (r: any) => <ScoreBadge n={r.score} /> },
           { key: 'severity', sortKey: 'severity', label: 'Sev.', render: (r: any) => <SevTag s={r.severity} /> },
           { key: 'cve_id', sortKey: 'cve_id', label: 'CVE', render: (r: any) => <CveLink id={r.cve_id} /> },
-          { key: 'hostname', sortKey: 'hostname', label: 'Asset', render: (r: any) => <>{r.hostname} {r.internet_exposed && <span className="pill" style={{ ['--c' as any]: '#fa4d56' }}>INTERNET</span>}</> },
-          { key: 'product', sortKey: 'product', label: 'Software', render: (r: any) => `${r.product} ${r.version}` },
-          { key: 'labels', label: 'Tag', render: (r: any) => <Labels labels={r.labels} kev={r.flags?.kev} /> },
+          { key: 'hostname', sortKey: 'hostname', label: 'Asset', render: (r: any) => <><a href="#" className="hostlink" title="Filtra per questo host" onClick={(e) => { e.preventDefault(); e.stopPropagation(); upd({ q: r.hostname, cve: null }); }}>{r.hostname}</a> {r.internet_exposed && <PillButton color="#fa4d56" title="Mostra solo asset su Internet" onClick={() => upd({ internet_exposed: 'true' })}>INTERNET</PillButton>}</> },
+          { key: 'product', sortKey: 'product', label: 'Software', render: (r: any) => <>{r.product} {r.version}{r.vendor && <div><a href="#" className="hostlink" style={{ fontSize: 11, color: '#8d8d8d' }} title="Filtra per vendor" onClick={(e) => { e.preventDefault(); e.stopPropagation(); upd({ vendor: String(r.vendor).toLowerCase() }); }}>{r.vendor}</a></div>}</> },
+          { key: 'labels', label: 'Tag', render: (r: any) => <Labels labels={r.labels} kev={r.flags?.kev} onPick={pickLabel} /> },
           { key: 'sla_status', sortKey: 'sla', label: 'SLA', render: (r: any) => <SlaPill s={r.sla_status} title={`presa in carico entro ${fmt(r.ack_due)} · gestione entro ${fmt(r.resolve_due)}`} /> },
           { key: 'status', sortKey: 'status', label: 'Stato', render: (r: any) => <StatusPill s={r.status} /> },
           { key: 'last_seen', sortKey: 'last_seen', label: 'Visto', render: (r: any) => fmt(r.last_seen) },
         ]} />
       <Pager total={data.total} offset={off} limit={LIMIT} set={setOff} />
 
-      <Modal open={!!sel} passiveModal size="lg" modalHeading={sel ? `${sel.cve_id} — ${sel.context.asset.hostname}` : ''} onRequestClose={() => setSel(null)}>
+      <Modal open={!!sel} passiveModal size="lg" modalHeading={sel ? `${sel.cve_id} — ${sel.context.asset.hostname}` : ''} onRequestClose={close}>
         {sel && (<>
           <dl className="kv">
-            <dt>CVE</dt><dd><Button size="sm" kind="tertiary" onClick={() => { const id = sel.cve_id; setSel(null); openCve(id); }}>Apri dettaglio {sel.cve_id}</Button></dd>
+            <dt>CVE</dt><dd><Button size="sm" kind="tertiary" onClick={() => { const id = sel.cve_id; close(); openCve(id); }}>Apri dettaglio {sel.cve_id}</Button></dd>
             <dt>Score</dt><dd><ScoreBadge n={sel.score} /> / 100 <SevTag s={sel.severity} /> <Labels labels={sel.labels} kev={sel.flags?.kev} /></dd>
             <dt>Formula</dt><dd className="mono">CVSS {bd.cvss} + EPSS {bd.epss} + KEV {bd.kev} + RCE {bd.rce} + POC {bd.poc} + 0-day {bd.zero_day} = {bd.raw} × contesto {bd.context_multiplier}{bd.kev_exposed_floor ? ' (floor KEV+Internet)' : ''}</dd>
             <dt>Asset</dt><dd>{sel.context.asset.hostname} ({sel.context.asset.ip_address}) · {sel.context.asset.network_zone} · {sel.context.asset.business_criticality} · owner {sel.context.asset.owner_team}</dd>

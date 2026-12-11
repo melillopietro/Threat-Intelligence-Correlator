@@ -322,7 +322,7 @@ LIST_COLS = ("cve_id, published, last_modified, severity, cvss_score, cvss4_scor
 CVE_SORTS = {"cve_id": "cve_id", "cvss_score": "cvss_score", "epss": "epss", "last_modified": "last_modified", "published": "published"}
 
 
-def cve_filters(q, vendor, label, kev, min_cvss, min_epss, cwe, s1=None) -> tuple[str, list]:
+def cve_filters(q, vendor, label, kev, min_cvss, min_epss, cwe, s1=None, since_hours=None) -> tuple[str, list]:
     where, args = ["true"], []
     def add(cond, v): args.append(v); where.append(cond.replace("?", f"${len(args)}"))
     if q: add("(cve_id ILIKE ? OR description ILIKE ?)", f"%{q}%")
@@ -332,6 +332,7 @@ def cve_filters(q, vendor, label, kev, min_cvss, min_epss, cwe, s1=None) -> tupl
     if min_cvss is not None: add("cvss_score >= ?", min_cvss)
     if min_epss is not None: add("epss >= ?", min_epss / 100.0)          # la UI invia percentuali
     if cwe: add("? = ANY(cwes)", cwe.upper() if cwe.upper().startswith("CWE-") else f"CWE-{cwe}")
+    if since_hours: add("published > now() - make_interval(hours => ?)", since_hours)      # stessa condizione di stats.last_24h (published)
     if s1: where.append("EXISTS (SELECT 1 FROM signals s WHERE s.cve_id = cves.cve_id AND s.kind='S1' AND s.outcome IS NULL)")
     return " AND ".join(where), args
 
@@ -343,10 +344,10 @@ def cve_order(sort, dir) -> str:
 
 @app.get("/cves")
 async def list_cves(q: str | None = None, vendor: str | None = None, label: str | None = None, kev: bool | None = None,
-                    min_cvss: float | None = None, min_epss: float | None = None, cwe: str | None = None, s1: bool | None = None,
+                    min_cvss: float | None = None, min_epss: float | None = None, cwe: str | None = None, s1: bool | None = None, since_hours: int | None = Query(None, ge=1, le=8760),
                     sort: str | None = None, dir: str | None = None,
                     limit: int = Query(50, le=200), offset: int = 0, _=Depends(require("viewer"))):
-    w, args = cve_filters(q, vendor, label, kev, min_cvss, min_epss, cwe, s1)
+    w, args = cve_filters(q, vendor, label, kev, min_cvss, min_epss, cwe, s1, since_hours)
     rows = await S["pool"].fetch(f"SELECT {LIST_COLS} FROM cves WHERE {w} ORDER BY {cve_order(sort, dir)} LIMIT {limit} OFFSET {offset}", *args)
     total = await S["pool"].fetchval(f"SELECT count(*) FROM cves WHERE {w}", *args)
     return {"items": [dict(r) for r in rows], "total": total}
@@ -354,10 +355,10 @@ async def list_cves(q: str | None = None, vendor: str | None = None, label: str 
 
 @app.get("/cves/export")
 async def export_cves(format: str = "csv", q: str | None = None, vendor: str | None = None, label: str | None = None, kev: bool | None = None,
-                      min_cvss: float | None = None, min_epss: float | None = None, cwe: str | None = None,
-                      sort: str | None = None, dir: str | None = None, _=Depends(require("viewer"))):
+                      min_cvss: float | None = None, min_epss: float | None = None, cwe: str | None = None, s1: bool | None = None,
+                      since_hours: int | None = Query(None, ge=1, le=8760), sort: str | None = None, dir: str | None = None, _=Depends(require("viewer"))):
     """Export con gli stessi filtri e ordinamento della lista (max 20.000 righe)."""
-    w, args = cve_filters(q, vendor, label, kev, min_cvss, min_epss, cwe)
+    w, args = cve_filters(q, vendor, label, kev, min_cvss, min_epss, cwe, s1, since_hours)
     rows = [dict(r) for r in await S["pool"].fetch(
         "SELECT cve_id, published, last_modified, cvss4_score, cvss3_score, cvss_score, epss, epss_percentile, in_kev, labels, cwes, products, description "
         f"FROM cves WHERE {w} ORDER BY {cve_order(sort, dir)} LIMIT 20000", *args)]
